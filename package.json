@@ -1,0 +1,10 @@
+{
+  "description": "Životíci kompletní edice – česká mobilní browserová hra o domácnosti.",
+  "name": "zivotici",
+  "private": true,
+  "scripts": {
+    "check": "node --check assets.js && node --check data.js && node --check core.js && node --check app.js && node --check sw.js",
+    "test": "node --test tests/*.test.js"
+  },
+  "version": "3.0.0"
+}

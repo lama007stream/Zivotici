@@ -1,0 +1,20 @@
+{
+  "background_color": "#e9f5df",
+  "description": "Česká mobilní hra: dům, město, rodina, mazlíčci, kariéry, nadpřirozeno a příběhy.",
+  "display": "standalone",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ],
+  "lang": "cs",
+  "name": "Životíci",
+  "orientation": "portrait",
+  "scope": ".",
+  "short_name": "Životíci",
+  "start_url": ".",
+  "theme_color": "#2e7d4f"
+}

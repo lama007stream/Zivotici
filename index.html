@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#2e7d4f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="description" content="Životíci kompletní edice – česká mobilní hra: dům, město, rodina, mazlíčci, kariéry, nadpřirozeno a příběhy.">
+<title>Životíci</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header id="topbar">
+  <div class="brand"><span class="brand-icon" aria-hidden="true">🏠</span><span class="brand-name">Životíci</span><span class="version" id="versionLabel">v3.0.0</span></div>
+  <div class="top-stats">
+    <span class="pill" id="moneyPill" title="Peníze domácnosti">💰 <b id="moneyVal">0 Kč</b></span>
+    <span class="pill" id="clockPill" title="Herní čas">🕐 <b id="clockVal">Den 1 · 08:00</b></span>
+    <span class="pill weather" id="weatherPill" title="Počasí a roční období"></span>
+  </div>
+  <div class="speed" role="group" aria-label="Rychlost času">
+    <button type="button" data-speed="0" aria-label="Pauza">⏸</button>
+    <button type="button" data-speed="1" aria-label="Normální rychlost">▶</button>
+    <button type="button" data-speed="3" aria-label="Zrychleně">⏩</button>
+    <button type="button" id="helpBtn" aria-label="Nápověda a ovládání">?</button>
+  </div>
+</header>
+
+<main id="stage">
+  <canvas id="house" aria-label="Dům s postavičkami. Klepni na postavičku, mazlíčka nebo nábytek."></canvas>
+  <div id="toast" role="status" aria-live="polite"></div>
+  <div id="hint">Klepni na nábytek, postavičku nebo mazlíčka 👆</div>
+</main>
+
+<section id="simBar" aria-label="Vybraná postavička">
+  <div id="portraits" role="listbox" aria-label="Postavičky"></div>
+  <div id="selectedInfo">
+    <div id="selectedHead">
+      <b id="selectedName">—</b>
+      <span id="selectedMood"></span>
+      <span id="selectedWish"></span>
+    </div>
+    <div id="needs"></div>
+    <div id="queueRow"></div>
+  </div>
+</section>
+
+<nav id="tabs" aria-label="Hlavní záložky">
+  <button type="button" data-tab="home" class="active">🏠<span>Domov</span></button>
+  <button type="button" data-tab="city">🌆<span>Město</span></button>
+  <button type="button" data-tab="people">👥<span>Lidé</span></button>
+  <button type="button" data-tab="build">🛋️<span>Stavba</span></button>
+  <button type="button" data-tab="diary">📖<span>Příběhy</span></button>
+  <button type="button" data-tab="settings">⚙️<span>Více</span></button>
+</nav>
+
+<div id="onboarding" hidden role="dialog" aria-modal="true" aria-labelledby="onboardingTitle">
+  <section id="onboardingCard">
+    <div class="onboarding-icon" aria-hidden="true">🏠</div>
+    <h2 id="onboardingTitle">Vítej v Životících</h2>
+    <ol>
+      <li><b>Klepni na nábytek</b> v domě a vyber akci. Účinek vidíš hned u tlačítka.</li>
+      <li><b>Dole vyber postavičku</b> v portrétech a hlídej její potřeby a frontu akcí.</li>
+      <li><b>Záložky dole</b> otevřou město, lidi, stavbu, příběhy a další nastavení.</li>
+    </ol>
+    <button type="button" id="onboardingDone" class="big-btn">Rozumím, hrát</button>
+    <button type="button" id="onboardingSkip" class="big-btn secondary">Přeskočit</button>
+  </section>
+</div>
+
+<div id="sheetBackdrop" hidden></div>
+<section id="sheet" hidden aria-modal="true" role="dialog">
+  <div id="sheetHead">
+    <b id="sheetTitle"></b>
+    <button type="button" id="sheetClose" aria-label="Zavřít">✕</button>
+  </div>
+  <div id="sheetBody"></div>
+</section>
+
+<div id="eventBackdrop" hidden>
+  <section id="eventCard" aria-modal="true" role="dialog" aria-labelledby="eventTitle">
+    <div id="eventIcon"></div>
+    <h2 id="eventTitle"></h2>
+    <p id="eventText"></p>
+    <div id="eventChoices"></div>
+  </section>
+</div>
+
+<script src="data.js"></script>
+<script src="core.js"></script>
+<script src="assets.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
