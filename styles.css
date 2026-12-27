@@ -434,3 +434,20 @@ details.card summary{min-height:44px;display:flex;align-items:center}
   .portrait{width:66px}
   .portrait .face{height:42px}
 }
+
+/* v3.0.2: objevitelnost – úprava jména a koupě mazlíčka na Domově */
+#portraitsRow{display:flex;gap:8px;align-items:stretch}
+#portraits{flex:1 1 auto;min-width:0}
+#homeActions{flex:0 0 122px;display:flex;flex-direction:column;gap:6px;padding-bottom:6px}
+.home-action{
+  flex:1 1 0;border:2px solid var(--line);background:#fff;border-radius:14px;
+  font:inherit;font-size:12.5px;font-weight:800;line-height:1.25;color:var(--ink);
+  padding:6px 8px;min-height:40px;cursor:pointer;
+}
+.home-action.pet{background:linear-gradient(135deg,#2e7d4f,#3f9e63);border-color:#2e7d4f;color:#fff}
+.home-action:active{filter:brightness(.96)}
+.card-head .card-edit{margin-left:auto;flex:0 0 auto;align-self:flex-start}
+@media (max-width:360px){
+  #homeActions{flex-basis:108px}
+  .home-action{font-size:11.5px;padding:5px 6px}
+}

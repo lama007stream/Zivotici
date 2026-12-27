@@ -16,7 +16,7 @@
 </head>
 <body>
 <header id="topbar">
-  <div class="brand"><span class="brand-icon" aria-hidden="true">🏠</span><span class="brand-name">Životíci</span><span class="version" id="versionLabel">v3.0.1</span></div>
+  <div class="brand"><span class="brand-icon" aria-hidden="true">🏠</span><span class="brand-name">Životíci</span><span class="version" id="versionLabel">v3.0.2</span></div>
   <div class="top-stats">
     <span class="pill" id="moneyPill" title="Peníze domácnosti">💰 <b id="moneyVal">0 Kč</b></span>
     <span class="pill" id="clockPill" title="Herní čas">🕐 <b id="clockVal">Den 1 · 08:00</b></span>
@@ -38,7 +38,13 @@
 </main>
 
 <section id="simBar" aria-label="Vybraná postavička">
-  <div id="portraits" role="listbox" aria-label="Postavičky"></div>
+  <div id="portraitsRow">
+    <div id="portraits" role="listbox" aria-label="Postavičky"></div>
+    <div id="homeActions">
+      <button type="button" id="editSelectedBtn" class="home-action">✏️ Upravit jméno a vzhled</button>
+      <button type="button" id="buyPetBtn" class="home-action pet">🐾 Koupit mazlíčka</button>
+    </div>
+  </div>
   <div id="selectedInfo">
     <div id="selectedHead">
       <b id="selectedName">—</b>

@@ -1,6 +1,6 @@
 # Životíci – kompletní edice 🏠
 
-Česká mobilní browserová hra o domácnosti **v3.0.1 – malovaná grafika** (generovaný malovaný 2.5D dům v řezu, velké malované postavičky a mazlíčci jako sprity, portréty z postav, stíny, den/noc a teplé světlo lamp). Vlastní 2D hra inspirovaná mechanikami životních simulátorů typu The Sims — bez zkopírovaného obsahu, assetů, loga ani textů z The Sims. Čistý HTML/CSS/JavaScript, žádné závislosti, vlastní obrázkové assety vložené v `assets.js`, funguje offline jako PWA.
+Česká mobilní browserová hra o domácnosti **v3.0.2 – malovaná grafika** (generovaný malovaný 2.5D dům v řezu, velké malované postavičky a mazlíčci jako sprity, portréty z postav, stíny, den/noc a teplé světlo lamp). Vlastní 2D hra inspirovaná mechanikami životních simulátorů typu The Sims — bez zkopírovaného obsahu, assetů, loga ani textů z The Sims. Čistý HTML/CSS/JavaScript, žádné závislosti, vlastní obrázkové assety vložené v `assets.js`, funguje offline jako PWA.
 
 Poctivě: není to 3D hra a neobsahuje přesný obsah The Sims ani jeho rozšíření. Je to co nejúplnější funkční 2D obdoba jejich systémů v jednom balíčku — dům, město, rodina a generace, kariéry, podnikání, mazlíčci, roční období, nadpřirozeno a příběhy.
 

@@ -1,4 +1,4 @@
-/* Životíci v3.0.1 malovaná grafika – herní aplikace (canvas dům + panely). Logika v core.js, databáze v data.js. */
+/* Životíci v3.0.2 malovaná grafika – herní aplikace (canvas dům + panely). Logika v core.js, databáze v data.js. */
 (function () {
   "use strict";
   const C = window.ZivoticiCore;
@@ -2304,6 +2304,7 @@
     else if (kind === "pet") openPetSheet(data);
     else if (kind === "placed") openPlacedSheet(data);
     else if (kind === "edit") openEditSheet(data);
+    else if (kind === "pets") openPetsSheet();
   }
 
   function canDoAction(sim, actionId) {
@@ -2659,6 +2660,8 @@
       state.selectedId = d.select; updateSimBar(true); refreshSheet();
     } else if (d.edit) {
       openEditSheet(d.edit);
+    } else if (btn.hasAttribute("data-open-pets")) {
+      openPetsSheet();
     } else if (d.work) {
       const sim = simById(d.work);
       if (sim && queueAction(sim, actionItem("work", "frontdoor"))) closeSheet();
@@ -2729,7 +2732,8 @@
         state.stats.petsBought++;
         C.addDiary(state, type.icon + " Domácnost má nového mazlíčka: " + pet.name + " (" + type.label.toLowerCase() + ").");
         toast(type.icon + " Vítej doma, " + pet.name + "!");
-        save(true); updateSimBar(true); openShopSheet();
+        save(true); updateSimBar(true);
+        if (sheetKind === "pets") openPetsSheet(); else openShopSheet();
       }
     } else if (btn.hasAttribute("data-copy-save")) {
       const code = $("saveCode");
@@ -2907,6 +2911,34 @@
     setActiveTab("city");
   }
 
+  function openPetsSheet() {
+    let html = "<p class=\"muted\">Peníze: <b>" + fmtMoney(state.money) + "</b> · Mazlíčci doma: <b>" +
+      state.pets.length + "/" + C.PET_LIMIT + "</b>. Nejdřív napiš jméno a vyber barvu srsti, pak klepni na Koupit.</p>";
+    if (state.pets.length) {
+      html += state.pets.map(pet => "<p>" + C.PET_TYPES[pet.type].icon + " <b>" + esc(pet.name) + "</b> · " +
+        C.PET_TYPES[pet.type].label + " · nálada " + C.moodLabel(C.petMood(pet)) + "</p>").join("");
+    }
+    html += "<label class=\"field\" for=\"petName\">Jméno mazlíčka</label>" +
+      "<div class=\"pet-form\"><input type=\"text\" id=\"petName\" maxlength=\"20\" placeholder=\"Jméno (nebo nech prázdné)\"></div>";
+    html += "<label class=\"field\">Barva srsti</label><div class=\"swatches\">" +
+      PET_COLORS.map(c => "<button type=\"button\" class=\"swatch" + (c === petDraftColor ? " sel" : "") +
+        "\" data-petcolor=\"" + c + "\" style=\"background:" + c + "\" aria-label=\"Srst\"></button>").join("") + "</div>";
+    html += "<div class=\"shop-grid\">";
+    for (const typeId of Object.keys(C.PET_TYPES)) {
+      const t = C.PET_TYPES[typeId];
+      const full = state.pets.length >= C.PET_LIMIT;
+      const disabled = full || state.money < t.price;
+      html += "<div class=\"shop-item\"><span class=\"sicon\">" + t.icon + "</span><b>" + t.label + "</b>" +
+        "<span class=\"sdesc\">Vlastní potřeby, vztahy a péče" + (typeId === "horse" ? ", jízda na koni" : "") + ".</span>" +
+        "<span class=\"sprice\">" + fmtMoney(t.price) + "</span>" +
+        "<button type=\"button\" class=\"buy-btn\" data-buypet=\"" + typeId + "\"" + (disabled ? " disabled" : "") + ">" +
+        (full ? "Plná domácnost" : state.money < t.price ? "Málo peněz" : "Koupit") + "</button></div>";
+    }
+    html += "</div><p class=\"muted\">Po koupi se mazlíček objeví v domě a v portrétech dole. Klepnutím na něj mu zadáš péči.</p>";
+    openSheet("pets", "🐾 Koupit mazlíčka", html);
+    setActiveTab("people");
+  }
+
   function openBuildSheet() {
     let html = "<p class=\"muted\">Peníze: <b>" + fmtMoney(state.money) + "</b> · Pohodlí domu: <b>" + C.houseComfort(state) +
       "</b> · Denní účty: " + fmtMoney(C.dailyBills(state.owned, state)) + "</p>";
@@ -3012,6 +3044,7 @@
     const actor = selected();
     let html = "<p class=\"muted\">Akce dělá vybraná postavička <b>" + esc(actor.name) + "</b>. Domácnost " +
       state.sims.length + "/" + C.HOUSEHOLD_LIMIT + " · Generace " + state.generation + " · Legacy body " + state.legacyPoints + "</p>";
+    html += "<button type=\"button\" class=\"big-btn\" data-open-pets=\"1\">🐾 Koupit mazlíčka (pes 4 500 Kč · kočka 3 200 Kč)</button>";
     for (const sim of state.sims) {
       const asp = D.ASPIRATIONS.find(a => a.id === sim.aspiration);
       html += "<div class=\"card\"><div class=\"card-head\"><span class=\"face\">" + faceOf(sim) + "</span><div><b>" + esc(sim.name) +
@@ -3021,7 +3054,8 @@
         (sim.degree ? " · 🎓 titul" : "") + (sim.university ? " · 🎓 studuje " + sim.university.progress + "/8" : "") +
         "</div><div class=\"sub\">Vlastnosti: " + sim.traits.map(t => esc(C.TRAITS[t].label)).join(", ") +
         (asp ? " · Aspirace: " + asp.icon + " " + esc(asp.label) + " (milník " + sim.aspirationMilestone + "/4)" : "") +
-        " · Sláva " + Math.round(sim.fame) + " · Pověst " + Math.round(sim.reputation) + "</div></div></div>";
+        " · Sláva " + Math.round(sim.fame) + " · Pověst " + Math.round(sim.reputation) + "</div></div>" +
+        "<button type=\"button\" class=\"chip-btn card-edit\" data-edit=\"" + sim.id + "\">✏️ Upravit</button></div>";
       if (sim.wish) html += "<p>🎁 Přání: " + sim.wish.icon + " " + esc(sim.wish.label) + " (" + sim.wish.progress + "/" + sim.wish.target + ")</p>";
       if (sim.stage !== "baby") {
         html += skillRowsHtml(sim, 6);
@@ -3046,7 +3080,6 @@
       if (!sim.university && !sim.degree) html += v2btn("university", "🎓 Univerzita 6 000 Kč", "data-sim=\"" + sim.id + "\"");
       if (C.isAdultStage(sim.stage) && !sim.retired) html += v2btn("retire", "🧓 Důchod", "data-sim=\"" + sim.id + "\"");
       html += "<button type=\"button\" class=\"chip-btn\" data-select=\"" + sim.id + "\">👆 Vybrat</button>";
-      html += "<button type=\"button\" class=\"chip-btn\" data-edit=\"" + sim.id + "\">✏️ Upravit / CAS</button>";
       if (state.sims.length > 1) html += v2btn("remove-sim", "🚪 Odstěhovat", "data-sim=\"" + sim.id + "\"");
       html += "</div>";
       html += "<div class=\"search-row\"><select id=\"club-" + sim.id + "\">" +
@@ -3459,10 +3492,13 @@
       "<p><b>1. Klepni na nábytek</b> v domě a vyber akci. U tlačítka vidíš čas, cenu a účinek, třeba Hlad +.</p>" +
       "<p><b>2. Dole vyber postavičku</b> v portrétech. Pod domem jsou její potřeby a fronta akcí, ✕ akci zruší.</p>" +
       "<p><b>3. Záložky dole</b>: Město = výlety a místa, Lidé = vztahy a úprava, Stavba = katalog a dům, Příběhy = deník a recepty, Více = nastavení a uložení.</p>" +
+      "<p><b>Jméno a vzhled</b> změníš tlačítkem ✏️ Upravit jméno a vzhled pod domem (nebo ✏️ Upravit v záložce Lidé) a <b>mazlíčka koupíš</b> tlačítkem 🐾 Koupit mazlíčka pod domem nebo nahoře v záložce Lidé.</p>" +
       "<p class=\"muted\">Nahoře jsou peníze, čas, počasí a rychlost ⏸ ▶ ⏩. Android Back zavře otevřený panel nebo událost. Hra se ukládá sama do telefonu a po instalaci na plochu funguje offline.</p></div>");
     setActiveTab("home");
   }
   $("helpBtn").addEventListener("click", openHelp);
+  $("editSelectedBtn").addEventListener("click", () => openEditSheet(selected().id));
+  $("buyPetBtn").addEventListener("click", openPetsSheet);
   $("onboardingDone").addEventListener("click", closeOnboarding);
   $("onboardingSkip").addEventListener("click", closeOnboarding);
 
