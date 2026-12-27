@@ -16,7 +16,7 @@
 </head>
 <body>
 <header id="topbar">
-  <div class="brand"><span class="brand-icon" aria-hidden="true">🏠</span><span class="brand-name">Životíci</span><span class="version" id="versionLabel">v3.0.2</span></div>
+  <div class="brand"><span class="brand-icon" aria-hidden="true">🏠</span><span class="brand-name">Životíci</span><span class="version" id="versionLabel">v3.0.3</span></div>
   <div class="top-stats">
     <span class="pill" id="moneyPill" title="Peníze domácnosti">💰 <b id="moneyVal">0 Kč</b></span>
     <span class="pill" id="clockPill" title="Herní čas">🕐 <b id="clockVal">Den 1 · 08:00</b></span>
@@ -34,7 +34,7 @@
   <canvas id="house" aria-label="Dům s postavičkami. Klepni na postavičku, mazlíčka nebo nábytek."></canvas>
   <div id="awayBanner" hidden role="status"></div>
   <div id="toast" role="status" aria-live="polite"></div>
-  <div id="hint">Klepni na nábytek, postavičku nebo mazlíčka 👆</div>
+  <div id="hint">Klepni na nábytek, dítě, mazlíčka nebo podlahu 👆</div>
 </main>
 
 <section id="simBar" aria-label="Vybraná postavička">
@@ -50,6 +50,7 @@
       <b id="selectedName">—</b>
       <span id="selectedMood"></span>
       <span id="selectedWish"></span>
+      <span id="selectedGoal"></span>
     </div>
     <div id="needs"></div>
     <div id="queueRow"></div>

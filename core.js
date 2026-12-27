@@ -8,7 +8,7 @@
   const D = (typeof module !== "undefined" && module.exports && typeof require === "function")
     ? require("./data.js") : root.ZivoticiData;
 
-  const VERSION = "3.0.2";
+  const VERSION = "3.0.3";
   const SAVE_VERSION = 2;
   const HOUSEHOLD_LIMIT = 8;
   const NEED_KEYS = ["hunger", "energy", "hygiene", "bladder", "fun", "social"];
@@ -39,13 +39,13 @@
   /* Akce: duration = herní minuty, effects = celková změna potřeb po dokončení
      (aplikuje se průběžně), cost = cena v Kč, icon/label pro UI. */
   const ACTIONS = {
-    cook:     { label: "Uvařit a najíst se", icon: "🍳", duration: 45, cost: 60,  effects: { hunger: 62, fun: 6 } },
-    snack:    { label: "Dát si svačinu",     icon: "🥪", duration: 15, cost: 25,  effects: { hunger: 26 } },
+    cook:     { label: "Uvařit a najíst se", icon: "🍳", duration: 45, cost: 90,  effects: { hunger: 62, fun: 6 } },
+    snack:    { label: "Dát si svačinu",     icon: "🥪", duration: 15, cost: 35,  effects: { hunger: 26 } },
     coffee:   { label: "Uvařit kávu",        icon: "☕", duration: 12, cost: 10,  effects: { energy: 18, fun: 6, bladder: -8 } },
     shower:   { label: "Sprcha",             icon: "🚿", duration: 25, cost: 0,   effects: { hygiene: 70, energy: 5 } },
     toilet:   { label: "Jít na WC",          icon: "🚽", duration: 10, cost: 0,   effects: { bladder: 85, hygiene: -4 } },
     wash:     { label: "Umýt se u umyvadla", icon: "🧼", duration: 12, cost: 0,   effects: { hygiene: 30 } },
-    sleep:    { label: "Spát",               icon: "😴", duration: 360, cost: 0,  effects: { energy: 92, hunger: -18, bladder: -25, hygiene: -8 } },
+    sleep:    { label: "Spát",               icon: "😴", duration: 360, cost: 0,  effects: { energy: 92, hunger: -10, bladder: -14, hygiene: -5 } },
     nap:      { label: "Zdřímnout si",       icon: "💤", duration: 90, cost: 0,   effects: { energy: 38, hunger: -5 } },
     tv:       { label: "Koukat na TV",       icon: "📺", duration: 60, cost: 0,   effects: { fun: 46, energy: -4, social: 6 } },
     console:  { label: "Hrát na konzoli",    icon: "🎮", duration: 60, cost: 0,   effects: { fun: 58, energy: -6 } },
@@ -95,6 +95,18 @@
     divorce:{ label: "Rozvod", icon: "💔", duration: 30, relation: -35, effects: { social: -18, fun: -24 }, partnersOnly: true }
   };
 
+  /* Společné akce rodiče + dítě (klepnutí na dítě). */
+  const FAMILY_ACTIONS = {
+    familyStory:    { label: "Číst pohádku",       icon: "📖", duration: 30, cost: 0,  relation: 9,
+      effects: { social: 25, fun: 20 }, targetEffects: { social: 35, fun: 35, energy: -5 } },
+    familyPlay:     { label: "Hrát si spolu",      icon: "🧸", duration: 35, cost: 0,  relation: 11,
+      effects: { fun: 30, social: 25, energy: -8 }, targetEffects: { fun: 50, social: 40, energy: -10 } },
+    familyHomework: { label: "Pomoc s úkoly",      icon: "✏️", duration: 30, cost: 0,  relation: 7,
+      effects: { social: 20, fun: 8 }, targetEffects: { fun: 12, social: 25, energy: -6 } },
+    familyDinner:   { label: "Společná večeře",    icon: "🍽️", duration: 45, cost: 80, relation: 10,
+      effects: { hunger: 55, social: 30, fun: 18 }, targetEffects: { hunger: 60, social: 35, fun: 22 } }
+  };
+
   const PET_TYPES = Object.assign({
     dog: { label: "Pes", icon: "🐶", price: 4500, names: ["Rex", "Bára", "Fík", "Max", "Luna", "Bobík"] },
     cat: { label: "Kočka", icon: "🐱", price: 3200, names: ["Micka", "Mourek", "Čert", "Sněžka", "Kocour", "Líza"] }
@@ -103,7 +115,7 @@
   const PET_NEED_LABELS = { hunger: "Hlad", energy: "Energie", fun: "Zábava", clean: "Čistota" };
   const PET_DECAY = { hunger: 4.6, energy: 3.2, fun: 3.4, clean: 1.8 };
   const PET_ACTIONS = {
-    feed:  { label: "Nakrmit", icon: "🥣", duration: 15, cost: 40, petEffects: { hunger: 65 }, effects: { social: 10, fun: 8 }, relation: 6 },
+    feed:  { label: "Nakrmit", icon: "🥣", duration: 15, cost: 60, petEffects: { hunger: 65 }, effects: { social: 10, fun: 8 }, relation: 6 },
     play:  { label: "Hrát si", icon: "🧶", duration: 30, cost: 0, petEffects: { fun: 55, energy: -12, hunger: -8 }, effects: { fun: 26, social: 16, energy: -8 }, relation: 8 },
     cuddle:{ label: "Pohladit", icon: "🤲", duration: 10, cost: 0, petEffects: { fun: 22 }, effects: { social: 18, fun: 14 }, relation: 5 },
     walk:  { label: "Vyvenčit psa", icon: "🦮", duration: 45, cost: 0, petEffects: { fun: 40, clean: -12, energy: -18, hunger: -10 }, effects: { fun: 20, energy: -12, hygiene: -6 }, relation: 9, dogOnly: true },
@@ -128,22 +140,35 @@
     act: ["acting", 8], science: ["science", 9], magic: ["magic", 9], craft: ["crafting", 8],
     photo: ["photography", 8], yoga: ["fitness", 6], swim: ["fitness", 8], sauna: ["fitness", 3],
     bake: ["baking", 8], mixdrink: ["mixology", 7], knit: ["knitting", 7],
-    university: ["science", 10], travel: ["photography", 4], party: ["charisma", 7], gig: ["charisma", 5]
+    university: ["science", 10], travel: ["photography", 4], party: ["charisma", 7], gig: ["charisma", 5],
+    familyStory: ["creativity", 6], familyPlay: ["charisma", 5], familyHomework: ["logic", 6], familyDinner: ["cooking", 5]
   };
   const JOB_SKILL = {};
   for (const job of JOBS) JOB_SKILL[job.id] = job.skill;
 
   const WISH_TEMPLATES = [
-    { id: "cook2", label: "Uvařit 2 jídla", icon: "🍳", action: "cook", target: 2, reward: 350 },
-    { id: "read2", label: "Přečíst 2× knihu", icon: "📚", action: "read", target: 2, reward: 250 },
-    { id: "fit2", label: "2× si zacvičit", icon: "🏋️", action: "exercise", target: 2, reward: 300 },
-    { id: "talk3", label: "3× si povídat", icon: "💬", action: "talk", target: 3, reward: 250 },
-    { id: "pc2", label: "2× pracovat z domova", icon: "💻", action: "pcwork", target: 2, reward: 450 },
-    { id: "write1", label: "Napsat příběh", icon: "✍️", action: "write", target: 1, reward: 400 },
-    { id: "tv2", label: "2× koukat na TV", icon: "📺", action: "tv", target: 2, reward: 200 },
-    { id: "plant2", label: "2× zalít rostliny", icon: "🪴", action: "plant", target: 2, reward: 220 },
-    { id: "study2", label: "2× studovat", icon: "🧠", action: "study", target: 2, reward: 380 },
-    { id: "joke2", label: "Říct 2 vtipy", icon: "😂", action: "joke", target: 2, reward: 220 }
+    { id: "cook2", label: "Uvařit 2 jídla", icon: "🍳", action: "cook", target: 2, reward: 600 },
+    { id: "read2", label: "Přečíst 2× knihu", icon: "📚", action: "read", target: 2, reward: 450 },
+    { id: "fit2", label: "2× si zacvičit", icon: "🏋️", action: "exercise", target: 2, reward: 550 },
+    { id: "talk3", label: "3× si povídat", icon: "💬", action: "talk", target: 3, reward: 450 },
+    { id: "pc2", label: "2× pracovat z domova", icon: "💻", action: "pcwork", target: 2, reward: 750 },
+    { id: "write1", label: "Napsat příběh", icon: "✍️", action: "write", target: 1, reward: 650 },
+    { id: "tv2", label: "2× koukat na TV", icon: "📺", action: "tv", target: 2, reward: 400 },
+    { id: "plant2", label: "2× zalít rostliny", icon: "🪴", action: "plant", target: 2, reward: 450 },
+    { id: "study2", label: "2× studovat", icon: "🧠", action: "study", target: 2, reward: 650 },
+    { id: "joke2", label: "Říct 2 vtipy", icon: "😂", action: "joke", target: 2, reward: 450 },
+    { id: "family1", label: "Přečíst dítěti pohádku", icon: "📖", action: "familyStory", target: 1, reward: 600 },
+    { id: "dance2", label: "2× si zatančit", icon: "💃", action: "dance", target: 2, reward: 500 }
+  ];
+  /* Denní cíl domácnosti: jeden na den, odměna po splnění. */
+  const DAILY_GOALS = [
+    { id: "dinner", label: "Společná večeře", icon: "🍽️", actions: ["familyDinner"], target: 1, reward: 700, needsChild: true },
+    { id: "story", label: "Čtení pohádky", icon: "📖", actions: ["familyStory"], target: 1, reward: 550, needsChild: true },
+    { id: "play", label: "Hraní s dítětem", icon: "🧸", actions: ["familyPlay", "playBaby"], target: 1, reward: 550, needsChild: true },
+    { id: "pet", label: "Péče o mazlíčka 2×", icon: "🐾", actions: ["feed", "play", "cuddle", "walk", "groom", "train"], target: 2, reward: 500, needsPet: true },
+    { id: "talk", label: "Povídání 3×", icon: "💬", actions: ["talk", "chatTable", "joke"], target: 3, reward: 500 },
+    { id: "cook", label: "Vaření 2×", icon: "🍳", actions: ["cook", "bake", "familyDinner"], target: 2, reward: 600 },
+    { id: "learn", label: "Učení 2×", icon: "🧠", actions: ["study", "read", "school", "familyHomework"], target: 2, reward: 550 }
   ];
 
   /* Obchod: vylepšení a dekorace. effect = násobič účinku dané akce. */
@@ -412,7 +437,7 @@
   function shiftPay(sim, mood) {
     const job = jobOf(sim);
     const levelBonus = 1 + sim.careerLevel * 0.22;
-    const moodBonus = 0.8 + (clamp(mood, 0, 100) / 100) * 0.45;
+    const moodBonus = 0.75 + (clamp(mood, 0, 100) / 100) * 0.4;
     const skillKey = JOB_SKILL[sim.job];
     const skillMult = 1 + (skillKey && sim.skills ? skillLevel(sim.skills[skillKey] || 0) * 0.03 : 0);
     return Math.round(job.basePay * levelBonus * moodBonus * skillMult / 10) * 10;
@@ -435,7 +460,7 @@
 
   /* Denní účty: základ + příplatek za vlastněná vylepšení. */
   function dailyBills(owned, state) {
-    let sum = 420;
+    let sum = 650;
     for (const item of SHOP_ITEMS) if (owned && owned[item.id]) sum += Math.round(item.price * 0.008);
     if (state) {
       ensureV2(state);
@@ -566,8 +591,11 @@
     return 1 + skillLevel(sim.skills[entry[0]] || 0) * 0.04;
   }
 
-  function makeWish(rng, avoidId) {
+  function makeWish(rng, avoidId, stage) {
     let pool = WISH_TEMPLATES.filter(w => w.id !== avoidId);
+    if (stage === "child" || stage === "teen") {
+      pool = pool.filter(w => ["read2", "talk3", "tv2", "plant2", "study2", "joke2", "dance2"].includes(w.id));
+    }
     if (!pool.length) pool = WISH_TEMPLATES;
     const t = pool[Math.floor(rng() * pool.length)];
     return { id: t.id, label: t.label, icon: t.icon, action: t.action, target: t.target, progress: 0, reward: t.reward };
@@ -582,6 +610,34 @@
       return reward;
     }
     return 0;
+  }
+
+  function ensureDailyGoal(state) {
+    const day = clockOf(state.totalMinutes || 480).day;
+    if (state.dailyGoal && state.dailyGoal.day === day &&
+        DAILY_GOALS.some(g => g.id === state.dailyGoal.id)) return state.dailyGoal;
+    const hasChild = (state.sims || []).some(s => ["baby", "toddler", "child", "teen"].includes(s.stage));
+    const hasPet = (state.pets || []).length > 0;
+    const pool = DAILY_GOALS.filter(g => (!g.needsChild || hasChild) && (!g.needsPet || hasPet));
+    const goal = pool[(day - 1) % pool.length];
+    state.dailyGoal = { day, id: goal.id, progress: 0, done: false };
+    return state.dailyGoal;
+  }
+  function dailyGoalDef(state) {
+    const current = ensureDailyGoal(state);
+    return DAILY_GOALS.find(g => g.id === current.id) || DAILY_GOALS[0];
+  }
+  /* Posune denní cíl; při splnění připíše odměnu a vrátí ji, jinak 0. */
+  function progressDailyGoal(state, actionId) {
+    const current = ensureDailyGoal(state);
+    if (current.done) return 0;
+    const goal = dailyGoalDef(state);
+    if (!goal.actions.includes(actionId)) return 0;
+    current.progress += 1;
+    if (current.progress < goal.target) return 0;
+    current.done = true;
+    state.money += goal.reward;
+    return goal.reward;
   }
 
   /* Kalendář: rok = 28 herních dní, roční období po 7 dnech. */
@@ -632,26 +688,86 @@
     return getRelation(state, a.id, b.id) >= 65;
   }
 
+  /* Výchozí rodina v3.0.3: 2 dospělí partneři + šestiletá holka.
+     Dětský stupeň začíná na ageDays 7 (viz AGE_STAGES), proto je věk 7. */
+  function makeDefaultGirl(child, day) {
+    child.stage = "child";
+    child.ageDays = 7;
+    child.bornDay = Math.max(1, (day || 1) - child.ageDays);
+    child.parentIds = ["anna", "martin"];
+    child.partnerId = null; child.spouseId = null; child.married = false;
+    child.pregnant = null;
+    /* Povolání dítě nemá; job je jen technický zástupný údaj jako u makeChild. */
+    child.job = "prodavac"; child.careerLevel = 0; child.careerPoints = 0;
+    child.retired = false; child.university = null; child.degree = false;
+    child.schoolGrade = 60;
+    child.trait = "spolecensky";
+    child.traits = ["spolecensky", "aktivni", "vtipalek"];
+    child.aspiration = "milovnik-zvirat";
+    child.aspirationProgress = 0; child.aspirationMilestone = 0;
+    child.hairStyle = "Cop"; child.voice = "Vysoký"; child.walk = "Energická";
+    child.fear = "Tma"; child.fame = 0; child.clubs = []; child.sentiments = [];
+    child.occult = "human"; child.occultNeed = 80;
+    child.likes = { food: "Dort", color: "Růžová", music: "Pop", activity: "Malování" };
+    child.skills = defaultSkills();
+    child.skills.creativity = 15; child.skills.charisma = 15;
+    const wish = WISH_TEMPLATES.find(w => w.id === "joke2");
+    child.wish = { id: wish.id, label: wish.label, icon: wish.icon, action: wish.action,
+      target: wish.target, progress: 0, reward: wish.reward };
+    child.current = null; child.queue = []; child.path = [];
+    child.hidden = false; child.atWorkUntil = 0; child.bubble = ""; child.bubbleUntil = 0;
+    delete child.lastWorkDay;
+    return child;
+  }
+  function setupDefaultFamily(state) {
+    const anna = state.sims.find(s => s.id === "anna");
+    const martin = state.sims.find(s => s.id === "martin");
+    const elena = state.sims.find(s => s.id === "elena");
+    if (!anna || !martin || !elena) return false;
+    anna.partnerId = "martin"; martin.partnerId = "anna";
+    if (anna.spouseId === "elena") anna.spouseId = null;
+    if (martin.spouseId === "elena") martin.spouseId = null;
+    if (anna.pregnant && anna.pregnant.partnerId === "elena") anna.pregnant.partnerId = "martin";
+    if (martin.pregnant && martin.pregnant.partnerId === "elena") martin.pregnant.partnerId = "anna";
+    makeDefaultGirl(elena, clockOf(state.totalMinutes || 480).day);
+    if (!state.relations || typeof state.relations !== "object") state.relations = {};
+    if (!state.romance || typeof state.romance !== "object") state.romance = {};
+    delete state.romance[relationKey("anna", "elena")];
+    delete state.romance[relationKey("martin", "elena")];
+    const atLeast = (a, b, value) => {
+      const now = getRelation(state, a, b);
+      if (now < value) adjustRelation(state, a, b, value - now);
+    };
+    atLeast("anna", "martin", 75);
+    atLeast("anna", "elena", 80);
+    atLeast("martin", "elena", 80);
+    const romance = getRomance(state, "anna", "martin");
+    if (romance < 70) adjustRomance(state, "anna", "martin", 70 - romance);
+    if (state.dailyGoal && !state.dailyGoal.progress && !state.dailyGoal.done) {
+      state.dailyGoal = null; ensureDailyGoal(state);
+    }
+    state.familyV303 = true;
+    return true;
+  }
+
   function createInitialState() {
     const sims = [
       makeSim("anna", "Anna", "#6b3a1f", "#e2543e", "#f2c49b", "kuchar", "ucitel", 15, 26),
       makeSim("martin", "Martin", "#2e2018", "#2f5d8a", "#e8b58c", "pracovity", "programator", 28, 67),
-      makeSim("elena", "Elena", "#3a2a4a", "#7a4fa3", "#f6cfa8", "spolecensky", "sestra", 63, 26)
+      makeSim("elena", "Elena", "#6b3a1f", "#e56b9a", "#f6cfa8", "spolecensky", "prodavac", 63, 26)
     ];
     sims[0].birthday = 4; sims[1].birthday = 11; sims[2].birthday = 19;
-    sims[0].hairStyle = "Dlouhé rovné"; sims[1].hairStyle = "Krátké"; sims[2].hairStyle = "Drdol";
-    sims[0].skills.cooking = 30; sims[1].skills.logic = 30; sims[2].skills.charisma = 30;
+    sims[0].hairStyle = "Dlouhé rovné"; sims[1].hairStyle = "Krátké";
+    sims[0].skills.cooking = 30; sims[1].skills.logic = 30;
     sims[0].traits = ["kuchar", "rodinny", "gurman"]; sims[0].aspiration = "sef-kuchyne";
     sims[1].traits = ["pracovity", "genius", "introvert"]; sims[1].aspiration = "programatorsky-guru";
-    sims[2].traits = ["spolecensky", "romantik", "vtipalek"]; sims[2].aspiration = "spolecenska-hvezda";
     sims[0].likes = { food: "Pizza", color: "Zelená", music: "Folk", activity: "Vaření" };
     sims[1].likes = { food: "Sushi", color: "Modrá", music: "Elektronika", activity: "Hry" };
-    sims[2].likes = { food: "Dort", color: "Fialová", music: "Pop", activity: "Tanec" };
     const state = {
       saveVersion: SAVE_VERSION,
       version: VERSION,
       totalMinutes: 8 * 60, /* Den 1, 08:00 */
-      money: 12500,
+      money: 6000,
       speed: 1,
       selectedId: "anna",
       sims,
@@ -659,7 +775,7 @@
       relations: {},
       owned: {},
       diary: [],
-      nextEventAt: 8 * 60 + 200,
+      nextEventAt: 8 * 60 + 300,
       lastBillDay: 1,
       lastDaySeen: 1,
       neighbor: null,
@@ -670,10 +786,8 @@
     let seed = 7;
     const rng = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
     for (const sim of sims) sim.wish = makeWish(rng);
-    adjustRelation(state, "anna", "martin", 35);
-    adjustRelation(state, "anna", "elena", 22);
-    adjustRelation(state, "martin", "elena", 12);
-    addDiary(state, "🏠 Domácnost se nastěhovala. Anna, Martin a Elena začínají nový život.");
+    setupDefaultFamily(state);
+    addDiary(state, "🏠 Rodina se nastěhovala: Anna, Martin a jejich šestiletá Elena. Jména si můžeš změnit tlačítkem ✏️ Upravit jméno a vzhled.");
     return state;
   }
 
@@ -784,8 +898,11 @@
     state.memories = Array.isArray(state.memories) ? state.memories.slice(0, 60) : [];
     state.settings = Object.assign({ occult: true, aging: true, autonomy: true }, state.settings || {});
     state.stats = Object.assign({ actionsDone: 0, eventsSeen: 0, shiftsDone: 0, babiesBorn: 0, petsBought: 0,
-      travels: 0, parties: 0, harvests: 0, finds: 0, gigs: 0, businessEarned: 0, spells: 0, weddings: 0 },
+      travels: 0, parties: 0, harvests: 0, finds: 0, gigs: 0, businessEarned: 0, spells: 0, weddings: 0,
+      schoolDays: 0, sleepActions: 0, dailyGoalsDone: 0, minNeedObserved: 100,
+      lowNeedMinutes: 0, minMoneyObserved: state.money == null ? 0 : state.money },
       state.stats || {});
+    ensureDailyGoal(state);
     if (Array.isArray(state.sims)) for (const sim of state.sims) ensureSimV2(sim);
     return state;
   }
@@ -1331,8 +1448,10 @@
     if (!raw || typeof raw !== "object") return { ok: false, error: "Uložená data nejsou objekt." };
     if (typeof raw.saveVersion !== "number") return { ok: false, error: "Chybí verze uložení." };
     if (raw.saveVersion > SAVE_VERSION) return { ok: false, error: "Uložení je z novější verze hry." };
+    const hadFamilyV303 = raw.familyV303 === true;
     const base = createInitialState();
     const state = Object.assign(base, raw);
+    state.familyV303 = hadFamilyV303;
     /* Přejmenování výchozí postavičky ze starších uložení. */
     const oldId = "tere" + "za", oldName = "Tere" + "za";
     const fixId = id => id === oldId ? "anna" : id;
@@ -1417,6 +1536,23 @@
     state.lastBillDay = Math.max(1, Math.floor(Number(state.lastBillDay) || 1));
     if (!state.sims.some(s => s.id === state.selectedId)) state.selectedId = state.sims[0].id;
     ensureV2(state);
+    /* Jednorázová migrace v3.0.3: jen původní výchozí trojice 3 dospělých
+       se změní na rodinu 2 dospělí + šestiletá holka. Jména, peníze,
+       mazlíčci, den, věci i postup zůstávají; příznak brání opakování. */
+    if (!hadFamilyV303) {
+      const ids = state.sims.map(s => s.id).sort().join(",");
+      const anna = state.sims.find(s => s.id === "anna");
+      const martin = state.sims.find(s => s.id === "martin");
+      const elena = state.sims.find(s => s.id === "elena");
+      const adult = s => s && (s.stage === "adult" || s.stage === "youngAdult");
+      if (state.sims.length === 3 && ids === "anna,elena,martin" &&
+          adult(anna) && adult(martin) && adult(elena)) {
+        setupDefaultFamily(state);
+        addDiary(state, "👨‍👩‍👧 Domácnost je teď rodina: " + anna.name + ", " + martin.name +
+          " a jejich šestiletá " + elena.name + ". Jména si můžeš změnit tlačítkem ✏️ Upravit jméno a vzhled.");
+      }
+      state.familyV303 = true;
+    }
     state.saveVersion = SAVE_VERSION;
     state.version = VERSION;
     return { ok: true, state };
@@ -1424,17 +1560,17 @@
 
   return {
     VERSION, SAVE_VERSION, HOUSEHOLD_LIMIT, DATA: D, NEED_KEYS, NEED_LABELS, NEED_ICONS, NEED_DECAY,
-    TRAITS, JOBS, CAREER_TITLES, ACTIONS, SOCIAL_ACTIONS, SHOP_ITEMS, EVENTS,
+    TRAITS, JOBS, CAREER_TITLES, ACTIONS, SOCIAL_ACTIONS, FAMILY_ACTIONS, SHOP_ITEMS, EVENTS,
     PET_TYPES, PET_NEED_KEYS, PET_NEED_LABELS, PET_ACTIONS, PET_LIMIT,
     SKILLS, ACTION_SKILLS, JOB_SKILL, WISH_TEMPLATES, SEASONS, HOLIDAYS,
-    PREGNANCY_DAYS, BABY_NAMES, CHILD_STAGES,
+    PREGNANCY_DAYS, BABY_NAMES, CHILD_STAGES, DAILY_GOALS,
     clamp, clampNeed, moodOf, moodLabel, moodIcon, decayNeeds, applyNeedEffects,
     actionEffectMultiplier, actionSpeedMultiplier, relationKey, getRelation,
     adjustRelation, relationLabel, jobOf, shiftPay, careerNeeded, addCareerPoints,
     dailyBills, sellPrice, clockOf, dayName, defaultNeeds, defaultSkills, skillLevel,
     createInitialState, makeSim, makeChild, makePet, stageForAge, stageLabel, uid,
     petMood, decayPetNeeds, petRelation, adjustPetRelation, gainSkill, skillBonus,
-    makeWish, progressWish, seasonOf, dayOfYear, holidayOf, weatherOf,
+    makeWish, progressWish, ensureDailyGoal, dailyGoalDef, progressDailyGoal, seasonOf, dayOfYear, holidayOf, weatherOf,
     pregnancyChance, canTryBaby, isAdultStage,
     addDiary, pickEvent, fillText, applyEventChoice, validateAndMigrate,
     ensureV2, ensureSimV2, defaultHouse, catalogItem, PLACEMENT_SLOTS, freeSlot,

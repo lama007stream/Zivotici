@@ -1,5 +1,5 @@
 /* Životíci service worker – offline cache, relativní cesty (funguje v /Zivotici/). */
-const CACHE = "zivotici-v3.0.2";
+const CACHE = "zivotici-v3.0.3";
 const ASSETS = [
   "./",
   "./index.html",

@@ -3,14 +3,27 @@ const test = require("node:test");
 const assert = require("node:assert/strict");
 const C = require("../core.js");
 
-test("počáteční stav: 3 postavičky, peníze, vztahy, přání", () => {
+test("počáteční stav: 2 dospělí partneři + šestiletá holka", () => {
   const s = C.createInitialState();
   assert.equal(s.sims.length, 3);
   assert.deepEqual(s.sims.map(x => x.name), ["Anna", "Martin", "Elena"]);
+  assert.deepEqual(s.sims.map(x => x.stage), ["adult", "adult", "child"]);
+  const [anna, martin, elena] = s.sims;
+  assert.equal(anna.partnerId, "martin");
+  assert.equal(martin.partnerId, "anna");
+  assert.ok(C.getRelation(s, "anna", "martin") >= 70);
+  assert.equal(elena.ageDays, 7, "začátek dětského stupně = šestiletá");
+  assert.deepEqual(elena.parentIds, ["anna", "martin"]);
+  assert.equal(C.getRelation(s, "anna", "elena"), 80);
+  assert.equal(C.getRelation(s, "martin", "elena"), 80);
+  assert.equal(elena.partnerId, null);
+  assert.equal(elena.pregnant, null);
+  assert.equal(elena.careerLevel, 0);
+  assert.ok(elena.traits.length >= 2 && elena.aspiration && elena.wish);
   assert.ok(s.money > 0);
-  assert.equal(C.getRelation(s, "anna", "martin"), 35);
   assert.ok(s.sims.every(x => x.wish));
   assert.equal(s.pets.length, 0);
+  assert.equal(s.familyV303, true);
 });
 
 test("potřeby klesají s časem a drží se v rozsahu 0-100", () => {
@@ -163,9 +176,12 @@ test("mazlíčci: vytvoření, potřeby, vztah, limit", () => {
 test("romantika a těhotenství: podmínky a šance", () => {
   const s = C.createInitialState();
   const [a, b] = s.sims;
+  a.partnerId = null; b.partnerId = null;
   assert.equal(C.canTryBaby(s, a, b), false, "bez partnerství ne");
   a.partnerId = b.id; b.partnerId = a.id;
-  assert.equal(C.canTryBaby(s, a, b), false, "vztah 35 nestačí");
+  assert.equal(C.canTryBaby(s, a, b), true, "partneři se vztahem 75+ můžou");
+  C.adjustRelation(s, a.id, b.id, -30);
+  assert.equal(C.canTryBaby(s, a, b), false, "vztah pod 65 nestačí");
   C.adjustRelation(s, a.id, b.id, 50);
   assert.equal(C.canTryBaby(s, a, b), true);
   assert.equal(C.pregnancyChance(50), 0);
@@ -243,4 +259,82 @@ test("obchod: mazlíčci, potřeby pro mazlíčky a vylepšení s účinky", () 
   const s = C.createInitialState();
   const sim = s.sims[0];
   assert.ok(C.actionEffectMultiplier(sim, "tv", { tv2: true }) > C.actionEffectMultiplier(sim, "tv", {}));
+});
+
+test("migrace v3.0.3: výchozí trojice dospělých -> rodina, jednorázově", () => {
+  const old = C.createInitialState();
+  delete old.familyV303;
+  old.money = 4321;
+  old.totalMinutes = 1440 + 9 * 60; /* den 2, 09:00 */
+  old.sims[0].name = "Máma"; old.sims[1].name = "Táta"; old.sims[2].name = "Dcera";
+  const elena = old.sims[2];
+  elena.stage = "adult"; elena.ageDays = 40; elena.job = "sestra";
+  elena.careerLevel = 3; elena.careerPoints = 50; elena.parentIds = [];
+  elena.partnerId = "anna"; elena.pregnant = { dueAt: 99999, partnerId: "anna" };
+  elena.hidden = true; elena.atWorkUntil = old.totalMinutes + 300;
+  elena.current = { kind: "action", actionId: "work", phase: "away", remaining: 300, total: 360 };
+  elena.queue = [{ kind: "action", actionId: "tv", objectId: "sofa", label: "TV", icon: "📺" }];
+  old.sims[0].partnerId = null; old.sims[1].partnerId = null;
+  old.relations = { "anna|martin": 20, "anna|elena": 10, "elena|martin": 15 };
+  old.pets.push(C.makePet("dog", "Rex", "#b07a45"));
+  old.owned = { tv2: true };
+  const res = C.validateAndMigrate(JSON.parse(JSON.stringify(old)));
+  assert.ok(res.ok, res.error);
+  const s = res.state;
+  assert.deepEqual(s.sims.map(x => x.name), ["Máma", "Táta", "Dcera"], "jména zachována");
+  assert.deepEqual(s.sims.map(x => x.stage), ["adult", "adult", "child"]);
+  assert.equal(s.sims[2].ageDays, 7);
+  assert.deepEqual(s.sims[2].parentIds, ["anna", "martin"]);
+  assert.equal(s.sims[2].hidden, false);
+  assert.equal(s.sims[2].current, null);
+  assert.deepEqual(s.sims[2].queue, []);
+  assert.equal(s.sims[2].pregnant, null);
+  assert.equal(s.sims[2].careerLevel, 0);
+  assert.equal(s.sims[0].partnerId, "martin");
+  assert.ok(C.getRelation(s, "anna", "martin") >= 70);
+  assert.equal(C.getRelation(s, "anna", "elena"), 80);
+  assert.equal(s.money, 4321, "peníze zachovány");
+  assert.equal(s.pets[0].name, "Rex", "mazlíček zachován");
+  assert.equal(s.owned.tv2, true, "věci zachovány");
+  assert.equal(Math.floor(s.totalMinutes / 1440) + 1, 2, "den zachován");
+  assert.equal(s.familyV303, true);
+  /* Druhé načtení už nic nemění, ani když hráč vztahy upravil. */
+  C.adjustRelation(s, "anna", "elena", -50);
+  const again = C.validateAndMigrate(JSON.parse(JSON.stringify(s)));
+  assert.ok(again.ok);
+  assert.equal(C.getRelation(again.state, "anna", "elena"), 30);
+  assert.equal(again.state.sims[2].stage, "child");
+});
+
+test("migrace v3.0.3: jiná domácnost se nemění", () => {
+  const s = C.createInitialState();
+  delete s.familyV303;
+  s.sims[2].stage = "adult"; s.sims[2].ageDays = 40;
+  s.sims.push(C.makeSim("extra", "Extra", "#111", "#222", "#f2c49b", "lenoch", "prodavac", 50, 39));
+  const res = C.validateAndMigrate(JSON.parse(JSON.stringify(s)));
+  assert.ok(res.ok);
+  assert.equal(res.state.sims.length, 4);
+  assert.equal(res.state.sims[2].stage, "adult", "Elena zůstává dospělá");
+  assert.equal(res.state.familyV303, true, "příznak se nastaví i bez migrace");
+});
+
+test("hratelnost: denní cíl, přání dítěte, rodinné akce, ekonomika", () => {
+  const s = C.createInitialState();
+  assert.equal(C.dailyGoalDef(s).id, "dinner");
+  const money0 = s.money;
+  assert.equal(C.progressDailyGoal(s, "familyDinner"), 700);
+  assert.equal(s.money, money0 + 700);
+  assert.equal(C.progressDailyGoal(s, "familyDinner"), 0, "odměna jen jednou");
+  for (let i = 0; i < 20; i++) {
+    const wish = C.makeWish(() => i / 20, null, "child");
+    assert.ok(!["cook", "pcwork", "exercise"].includes(wish.action), wish.action);
+    assert.ok(wish.reward >= 400);
+  }
+  assert.ok(C.FAMILY_ACTIONS.familyStory.relation > 0);
+  assert.ok(C.FAMILY_ACTIONS.familyDinner.targetEffects.hunger > 0);
+  /* Ekonomika: start nestačí na všechno, výplaty účty pokryjí. */
+  assert.ok(s.money < C.PET_TYPES.dog.price + 6500, "pes + velká TV ne hned");
+  const pay = C.shiftPay(s.sims[0], 75) + C.shiftPay(s.sims[1], 75);
+  assert.ok(pay > C.dailyBills(s.owned, s) * 2, "dvě výplaty >> účty");
+  assert.ok(pay - C.dailyBills(s.owned, s) > 1000, "denní přebytek na spoření");
 });

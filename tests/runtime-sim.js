@@ -6,6 +6,14 @@ const path = require("path");
 const vm = require("vm");
 const assert = require("node:assert/strict");
 const root = path.join(__dirname, "..");
+/* Pevné semínko: simulace je opakovatelná. */
+let seed = 20261227;
+Math.random = () => {
+  seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+  let x = Math.imul(seed ^ seed >>> 15, 1 | seed);
+  x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x;
+  return ((x ^ x >>> 14) >>> 0) / 4294967296;
+};
 
 class El {
   constructor(tag) {
@@ -133,6 +141,9 @@ clickSheet({ v2: "cheat" }); /* prázdný kód: nesmí spadnout */
 el("cheatCode").value = "penize";
 clickSheet({ v2: "cheat" });
 clickSheet({ v2: "gig", gig: "gig-0" });
+openTab("settings");
+el("cheatCode").value = "potreby";
+clickSheet({ v2: "cheat" }); /* doplnit potřeby, ať večírek nepřeruší vyčerpání */
 openTab("city");
 clickSheet({ v2: "party", party: "grilovacka" });
 openTab("settings");
@@ -149,6 +160,10 @@ openTab("diary");
 clickSheet({ v2: "buy-ingredient", ing: "zelenina" });
 clickSheet({ v2: "plant", plant: "plant-0" });
 clickSheet({ v2: "find-collectible" });
+/* Rodinná akce klepnutím přes panel + klepnutí na podlahu */
+openTab("people");
+clickSheet({ family: "familyStory", target: "elena" });
+for (const fn of el("house")._listeners.click || []) fn({ clientX: 195, clientY: 130 });
 /* Rychlost 3× a 30 herních dní */
 for (const fn of speeds[2]._listeners.click || []) fn();
 let now = 0, frames = 0, eventsClicked = 0;
@@ -190,4 +205,24 @@ for (const sim of state.sims) {
   }
 }
 assert.ok(state.money > -200000, "peníze v rozumných mezích: " + state.money);
+/* Hratelnost v3.0.3: potřeby, stání, peníze, škola a spánek dítěte */
+assert.ok(state.stats.minNeedObserved >= 0, "nejnižší potřeba " + state.stats.minNeedObserved);
+assert.ok(state.stats.lowNeedMinutes < 300, "minut pod 15: " + state.stats.lowNeedMinutes);
+assert.ok(state.stats.minMoneyObserved > -5000, "nejnižší peníze " + state.stats.minMoneyObserved);
+assert.ok(state.stats.schoolDays >= 8, "školních dní " + state.stats.schoolDays);
+assert.ok(state.stats.sleepActions >= 15, "spánků " + state.stats.sleepActions);
+assert.ok(state.stats.dailyGoalsDone >= 3, "denních cílů " + state.stats.dailyGoalsDone);
+for (const sim of state.sims) {
+  assert.ok((sim.maxIdleMinutes || 0) < 45,
+    sim.name + " stál/a bez akce " + Math.round(sim.maxIdleMinutes || 0) + " min");
+}
+console.log(JSON.stringify({ gameplay: {
+  minNeed: state.stats.minNeedObserved,
+  lowNeedMinutes: Math.round(state.stats.lowNeedMinutes),
+  minMoney: state.stats.minMoneyObserved,
+  schoolDays: state.stats.schoolDays,
+  sleepActions: state.stats.sleepActions,
+  dailyGoalsDone: state.stats.dailyGoalsDone,
+  maxIdle: state.sims.map(s => s.name + ":" + Math.round(s.maxIdleMinutes || 0))
+} }));
 console.log("RUNTIME SIM OK");

@@ -22,7 +22,7 @@ test("databáze kompletní edice: minimální počty", () => {
   assert.ok(D.PLACES.length >= 24);
   assert.ok(D.NPC_FAMILIES.length >= 16);
   assert.ok(D.SPELLS.length >= 20);
-  assert.equal(C.VERSION, "3.0.2");
+  assert.equal(C.VERSION, "3.0.3");
   const ids = new Set(D.CATALOG.map(i => i.id));
   assert.equal(ids.size, D.CATALOG.length, "unikátní id katalogu");
   for (const item of D.CATALOG) assert.ok(item.price > 0 && item.effect > 0 && item.label, item.id);
@@ -53,7 +53,7 @@ test("migrace v1 save na v2.1 bez ztráty domácnosti", () => {
   const res = C.validateAndMigrate(JSON.parse(JSON.stringify(v1)));
   assert.ok(res.ok, res.error);
   assert.equal(res.state.saveVersion, 2);
-  assert.equal(res.state.version, "3.0.2");
+  assert.equal(res.state.version, "3.0.3");
   assert.equal(res.state.money, 7777);
   assert.equal(res.state.sims.length, 2);
   assert.equal(res.state.sims[0].partnerId, "martin");
@@ -256,7 +256,7 @@ test("save v2 roundtrip a poškozená data", () => {
   s.pets.push(C.makePet("horse", "Blesk", "#8a5a2e"));
   s.version = "2.0.0"; /* save z předchozí grafické verze */
   const round = C.validateAndMigrate(JSON.parse(JSON.stringify(s)));
-  assert.equal(round.state.version, "3.0.2");
+  assert.equal(round.state.version, "3.0.3");
   assert.ok(round.ok, round.error);
   assert.equal(round.state.placed.length, 1);
   assert.equal(round.state.house.floor, "dub");

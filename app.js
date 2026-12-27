@@ -1,4 +1,4 @@
-/* Životíci v3.0.2 malovaná grafika – herní aplikace (canvas dům + panely). Logika v core.js, databáze v data.js. */
+/* Životíci v3.0.3 malovaná grafika – herní aplikace (canvas dům + panely). Logika v core.js, databáze v data.js. */
 (function () {
   "use strict";
   const C = window.ZivoticiCore;
@@ -157,7 +157,23 @@
     return { kind: "baby", actionId, targetId: babyId, objectId: "crib", label: a.label + (baby ? " – " + baby.name : ""), icon: a.icon };
   }
 
+  const FAMILY_SPOTS = { familyStory: "bookshelf", familyPlay: "rug", familyHomework: "pc", familyDinner: "table" };
+  function familyItem(actionId, targetId) {
+    const a = C.FAMILY_ACTIONS[actionId];
+    const target = simById(targetId);
+    return { kind: "family", actionId, targetId, objectId: FAMILY_SPOTS[actionId],
+      label: a.label + (target ? " – " + target.name : ""), icon: a.icon };
+  }
+  function moveItem(x, y) {
+    return { kind: "move", actionId: "move", label: "Jít sem", icon: "👣", meta: { x, y } };
+  }
+
   function itemSpot(sim, item) {
+    if (item.kind === "move") return { x: item.meta.x, y: item.meta.y };
+    if (item.kind === "family") {
+      const obj = objectById(item.objectId);
+      return obj ? { x: obj.spot.x, y: obj.spot.y } : null;
+    }
     if (item.kind === "social" || item.kind === "baby") {
       const t = simById(item.targetId);
       if (!t) return null;
@@ -177,6 +193,8 @@
     else if (item.kind === "social") d = C.SOCIAL_ACTIONS[item.actionId].duration;
     else if (item.kind === "pet") d = C.PET_ACTIONS[item.actionId].duration;
     else if (item.kind === "baby") d = BABY_CARE[item.actionId].duration;
+    else if (item.kind === "family") d = C.FAMILY_ACTIONS[item.actionId].duration;
+    else if (item.kind === "move") d = 1;
     if (item.meta && item.meta.hours) d = item.meta.hours * 60;
     if (item.actionId === "sleep") {
       /* Spát do rána (max 8 h), když je noc. */
@@ -189,31 +207,36 @@
     if (item.meta && item.meta.cost != null) return item.meta.cost;
     if (item.kind === "action") return C.ACTIONS[item.actionId].cost || 0;
     if (item.kind === "pet") return C.PET_ACTIONS[item.actionId].cost || 0;
+    if (item.kind === "family") return C.FAMILY_ACTIONS[item.actionId].cost || 0;
     return 0;
   }
 
   function startNext(sim) {
     if (sim.current || sim.queue.length === 0 || sim.hidden) return;
-    const item = sim.queue[0];
-    /* Obsazený objekt: počkat, neblokovat navždy. */
-    if (item.objectId && item.kind === "action") {
+    /* Obsazený objekt: akce počká ve frontě a mezitím se udělá další volná. */
+    let index = sim.queue.findIndex(item => {
+      /* Večírek počká, až si vyčerpaná postavička zdřímne. */
+      if (item.actionId === "party" && sim.needs.energy < 40) return false;
+      if (!item.objectId || item.kind !== "action") return true;
       const obj = objectById(item.objectId);
-      if (obj && objectUsers(obj.id, sim.id) >= objectCapacity(obj)) {
-        bubble(sim, "⏳", 12);
-        sim.idleCheckAt = state.totalMinutes + 8;
-        return;
-      }
+      return !obj || objectUsers(obj.id, sim.id) < objectCapacity(obj);
+    });
+    if (index < 0) {
+      bubble(sim, "⏳", 12);
+      sim.idleCheckAt = 0; /* autonomie hned doplní potřebu / alternativu */
+      return;
     }
+    const item = sim.queue[index];
     const cost = itemCost(item);
     if (cost > state.money) {
-      sim.queue.shift();
+      sim.queue.splice(index, 1);
       toast("💸 " + sim.name + ": na „" + item.label + "“ nejsou peníze.");
       return;
     }
     const spot = itemSpot(sim, item);
-    if (!spot) { sim.queue.shift(); return; }
+    if (!spot) { sim.queue.splice(index, 1); return; }
     state.money -= cost;
-    sim.queue.shift();
+    sim.queue.splice(index, 1);
     const duration = itemDuration(sim, item);
     sim.current = Object.assign({}, item, {
       phase: "travel", remaining: duration, total: duration,
@@ -269,6 +292,10 @@
   /* Dokončení akce: peníze, kariéra, dovednosti, přání, vztahy, speciální efekty. */
   function completeAction(sim, cur) {
     state.stats.actionsDone++;
+    sim.lastActionId = cur.actionId;
+    sim.lastActionAt = state.totalMinutes;
+    if (cur.actionId === "school") state.stats.schoolDays = (state.stats.schoolDays || 0) + 1;
+    if (cur.actionId === "sleep") state.stats.sleepActions = (state.stats.sleepActions || 0) + 1;
     const gain = C.gainSkill(sim, cur.actionId);
     if (gain) {
       toast("⭐ " + sim.name + ": " + C.SKILLS[gain.skill].label + " úroveň " + gain.level);
@@ -279,8 +306,15 @@
       state.money += wishReward;
       toast("🎁 Přání splněno! +" + fmtMoney(wishReward));
       C.addDiary(state, "🎁 " + sim.name + " si splnil/a přání a domácnost dostala " + fmtMoney(wishReward) + ".");
-      sim.wish = C.makeWish(Math.random);
-    } else if (!sim.wish && sim.stage === "adult") sim.wish = C.makeWish(Math.random);
+      sim.wish = C.makeWish(Math.random, cur.actionId, sim.stage);
+    } else if (!sim.wish && sim.stage !== "baby") sim.wish = C.makeWish(Math.random, null, sim.stage);
+    const goalReward = C.progressDailyGoal(state, cur.actionId);
+    if (goalReward) {
+      state.stats.dailyGoalsDone = (state.stats.dailyGoalsDone || 0) + 1;
+      const goal = C.dailyGoalDef(state);
+      toast("🎯 Denní cíl splněn: " + goal.label + " +" + fmtMoney(goalReward));
+      C.addDiary(state, "🎯 Denní cíl domácnosti splněn: " + goal.icon + " " + goal.label + ", odměna " + fmtMoney(goalReward) + ".");
+    }
 
     C.progressAspiration(state, sim, cur.actionId);
     if (cur.kind === "action") {
@@ -304,6 +338,10 @@
         C.addDiary(state, "🎒 " + sim.name + " se vrátil/a ze školy.");
         toast("🎒 " + sim.name + " je zpět ze školy");
       }
+      if (["travel", "gig", "university"].includes(cur.actionId) && !(cur.meta && cur.meta.placeId)) {
+        toast(cur.icon + " " + sim.name + " je zpět doma");
+        C.addDiary(state, cur.icon + " " + sim.name + " se vrátil/a domů (" + cur.label.toLowerCase() + ").");
+      }
     } else if (cur.kind === "social") {
       const target = simById(cur.targetId);
       const a = C.SOCIAL_ACTIONS[cur.actionId];
@@ -318,6 +356,18 @@
         if (cur.actionId === "wedding") { C.marry(state, sim, target); toast("💒 Svatba! " + sim.name + " a " + target.name); }
         if (cur.actionId === "divorce") { C.divorce(state, sim, target); toast("💔 Rozchod: " + sim.name + " a " + target.name); }
         if (cur.actionId === "argue") C.addDiary(state, "💢 " + sim.name + " a " + target.name + " se pohádali.");
+      }
+    } else if (cur.kind === "family") {
+      const target = simById(cur.targetId);
+      const a = C.FAMILY_ACTIONS[cur.actionId];
+      if (target) {
+        C.adjustRelation(state, sim.id, target.id, a.relation);
+        if (cur.actionId === "familyHomework") target.schoolGrade = C.clamp((target.schoolGrade || 0) + 6, 0, 100);
+        bubble(target, "❤️", 25);
+        toast(a.icon + " " + sim.name + " ↔ " + target.name + ": vztah " +
+          C.getRelation(state, sim.id, target.id) + " (+" + a.relation + ")");
+        C.addDiary(state, a.icon + " " + sim.name + ": " + a.label.toLowerCase() + " s " + target.name +
+          ". Vztah je teď " + C.getRelation(state, sim.id, target.id) + ".");
       }
     } else if (cur.kind === "pet") {
       const pet = petById(cur.petId);
@@ -404,21 +454,63 @@
       if (Math.min(sim.needs.hunger, sim.needs.hygiene, sim.needs.social) < 30) bubble(sim, "😭", 15);
       return;
     }
-    const decayOpts = { factor: sim.hidden ? 0.45 : 1 };
+    const sleepingNow = sim.current && sim.current.phase === "doing" &&
+      ["sleep", "nap"].includes(sim.current.actionId);
+    const decayOpts = { factor: sim.hidden ? 0.3 : sleepingNow ? 0.35 : 1 };
     if (sim.pregnant) decayOpts.factor *= 1.15;
     if (sim.current && sim.current.phase === "doing") {
       const a = sim.current.actionId;
-      if (a === "sleep" || a === "nap") decayOpts.skip = ["energy"];
-      if (a === "toilet") decayOpts.skip = ["bladder"];
-      if (a === "shower" || a === "wash") decayOpts.skip = ["hygiene"];
-      if (a === "cook" || a === "snack") decayOpts.skip = ["hunger"];
+      const def = C.ACTIONS[a] || C.SOCIAL_ACTIONS[a] || C.FAMILY_ACTIONS[a] || C.PET_ACTIONS[a];
+      const fx = (def && def.effects) || {};
+      decayOpts.skip = C.NEED_KEYS.filter(k => (fx[k] || 0) > 0);
+      if (a === "sleep" || a === "nap") decayOpts.skip.push("energy");
     }
     C.decayNeeds(sim, dtGame, decayOpts);
+    /* Metriky pro simulaci + jednorázové upozornění na kritickou potřebu. */
+    const lowest = Math.min(...C.NEED_KEYS.map(k => sim.needs[k]));
+    if (state.stats.minNeedObserved == null || lowest < state.stats.minNeedObserved) {
+      state.stats.minNeedObserved = Math.round(lowest);
+      const c = clock();
+      state.stats.lowNeedContext = { name: sim.name, stage: sim.stage,
+        need: C.NEED_KEYS.find(k => sim.needs[k] === lowest),
+        value: Math.round(lowest), day: c.day, hour: c.hour,
+        current: sim.current ? sim.current.actionId + "/" + sim.current.phase : null,
+        queue: sim.queue.map(q => q.actionId), hidden: !!sim.hidden };
+    }
+    if (lowest < 15) state.stats.lowNeedMinutes = (state.stats.lowNeedMinutes || 0) + dtGame;
+    if (state.stats.minMoneyObserved == null || state.money < state.stats.minMoneyObserved)
+      state.stats.minMoneyObserved = state.money;
+    sim.warnedNeeds = sim.warnedNeeds || {};
+    for (const key of C.NEED_KEYS) {
+      if (sim.needs[key] < 25 && !sim.warnedNeeds[key] && !sim.hidden) {
+        sim.warnedNeeds[key] = true;
+        toast("⚠️ " + sim.name + ": " + C.NEED_ICONS[key] + " " + C.NEED_LABELS[key] + " je kritická (" + Math.round(sim.needs[key]) + ")");
+        bubble(sim, C.NEED_ICONS[key], 25);
+      } else if (sim.needs[key] > 45) sim.warnedNeeds[key] = false;
+    }
+    if (!sim.current && !sim.queue.length && !sim.hidden && state.autonomy !== false) {
+      sim.idleMinutes = (sim.idleMinutes || 0) + dtGame;
+      sim.maxIdleMinutes = Math.max(sim.maxIdleMinutes || 0, sim.idleMinutes);
+    } else sim.idleMinutes = 0;
     if (sim.pregnant) {
       sim.needs.hunger = C.clampNeed(sim.needs.hunger - dtGame * 0.05);
       sim.needs.bladder = C.clampNeed(sim.needs.bladder - dtGame * 0.06);
     }
 
+    /* Kritická potřeba přeruší zábavu, ať nikdo nekolabuje u televize. */
+    if (sim.current && !sim.hidden && sim.current.phase !== "away") {
+      const protectedActs = ["sleep", "nap", "toilet", "shower", "wash", "cook", "snack",
+        "familyDinner", "move", "party"];
+      const def = C.ACTIONS[sim.current.actionId] || C.SOCIAL_ACTIONS[sim.current.actionId] ||
+        C.FAMILY_ACTIONS[sim.current.actionId] || {};
+      const fx = def.effects || {};
+      const physical = { energy: 28, hunger: 22, bladder: 22, hygiene: 18 };
+      const critical = Object.keys(physical).some(k => sim.needs[k] < physical[k] && !(fx[k] > 0)) ||
+        ["fun", "social"].some(k => sim.needs[k] < 12 && !(fx[k] > 0));
+      if (critical && !protectedActs.includes(sim.current.actionId)) {
+        sim.current = null; sim.path = []; sim.idleCheckAt = 0;
+      }
+    }
     if (!sim.current) {
       startNext(sim);
       if (!sim.current) autonomy(sim);
@@ -443,6 +535,10 @@
           sim.moodAtWork = C.moodOf(sim);
           sim.atWorkUntil = state.totalMinutes + cur.remaining;
           bubble(sim, cur.icon || "🧳", 30);
+          toast(cur.icon + " " + sim.name + " odchází " +
+            (cur.actionId === "work" ? "do práce" : cur.actionId === "school" ? "do školy" :
+             cur.actionId === "university" ? "na univerzitu" : cur.actionId === "gig" ? "na brigádu" : "na výlet") +
+            ", návrat " + C.clockOf(sim.atWorkUntil).text);
           updateSimBar(true);
         } else {
           cur.phase = "doing";
@@ -472,8 +568,14 @@
   }
 
   function applyCurrentEffects(sim, cur, frac) {
+    if (cur.kind === "move") return;
     const mult = C.actionEffectMultiplier(sim, cur.actionId, state.owned) * C.skillBonus(sim, cur.actionId);
-    if (cur.kind === "action") {
+    if (cur.kind === "family") {
+      const a = C.FAMILY_ACTIONS[cur.actionId];
+      C.applyNeedEffects(sim, a.effects, frac * mult);
+      const target = simById(cur.targetId);
+      if (target) C.applyNeedEffects(target, a.targetEffects, frac);
+    } else if (cur.kind === "action") {
       C.applyNeedEffects(sim, C.ACTIONS[cur.actionId].effects, frac * mult);
     } else if (cur.kind === "social") {
       const a = C.SOCIAL_ACTIONS[cur.actionId];
@@ -501,93 +603,171 @@
     }
   }
 
-  /* Autonomie: řeší nejhorší potřebu, práci/školu, péči o miminko a mazlíčky. */
+  /* Autonomie v3.0.3: potřeby řeší dřív, než spadnou do červené, akce
+     neopakuje dokola, dítě má režim (škola, učení, hraní, spánek včas),
+     rodiče se sami starají o dítě a mazlíčky a nikdo nestojí bezcílně. */
   function autonomy(sim) {
-    if (state.autonomy === false) return;
+    if (state.autonomy === false || sim.hidden || sim.alive === false) return;
     if (state.totalMinutes < sim.idleCheckAt) return;
-    sim.idleCheckAt = state.totalMinutes + 6 + Math.random() * 8;
-    const h = clock().hour;
-    const weekday = ((clock().day - 1) % 7) < 5;
+    sim.idleCheckAt = state.totalMinutes + 3 + Math.random() * 4;
+    const c = clock();
+    const h = c.hour + c.minute / 60;
+    const weekday = ((c.day - 1) % 7) < 5;
+    const isChild = ["toddler", "child", "teen"].includes(sim.stage);
+    const queued = id => (sim.current && sim.current.actionId === id) ||
+      sim.queue.some(q => q.actionId === id);
+    const recent = id => sim.lastActionId === id &&
+      state.totalMinutes - (sim.lastActionAt || -999) < 150;
+    const free = objectId => {
+      const obj = objectById(objectId);
+      return !obj || objectUsers(obj.id, sim.id) < objectCapacity(obj);
+    };
+    const tryQueue = item => {
+      if (!item || queued(item.actionId)) return false;
+      return queueAction(sim, item);
+    };
+    const pickFree = options => {
+      const usable = options.filter(o => o && !queued(o.actionId) && !recent(o.actionId));
+      const open = usable.filter(o => !o.objectId || free(o.objectId));
+      const pool = open.length ? open : usable;
+      return pool.length ? pool[Math.floor(Math.random() * pool.length)] : null;
+    };
 
-    /* Péče o miminko má přednost u dospělých. */
-    if (C.isAdultStage(sim.stage) && sim.alive !== false) {
+    /* Rodiče: péče o miminko, dítě a mazlíčky, když mají volno. */
+    if (C.isAdultStage(sim.stage)) {
       const baby = state.sims.find(s => s.stage === "baby" || s.stage === "toddler");
-      if (baby) {
-        if (baby.needs.hunger < 38) { queueAction(sim, babyItem("feedBaby", baby.id)); return; }
-        if (baby.needs.hygiene < 38 || baby.needs.bladder < 32) { queueAction(sim, babyItem("changeBaby", baby.id)); return; }
-        if (baby.needs.social < 35) { queueAction(sim, babyItem("holdBaby", baby.id)); return; }
+      if (baby && !baby.hidden) {
+        if (baby.needs.hunger < 45 && tryQueue(babyItem("feedBaby", baby.id))) return;
+        if ((baby.needs.hygiene < 45 || baby.needs.bladder < 40) && tryQueue(babyItem("changeBaby", baby.id))) return;
+        if (baby.needs.social < 45 && tryQueue(babyItem("holdBaby", baby.id))) return;
       }
-      const hungryPet = state.pets.find(p => p.needs.hunger < 30);
-      if (hungryPet && Math.random() < 0.8) { queueAction(sim, petItem("feed", hungryPet.id)); return; }
+      const kid = state.sims.find(s => (s.stage === "child" || s.stage === "teen") && !s.hidden);
+      if (kid && sim.needs.energy > 35) {
+        if (h >= 17 && h < 19.5 && kid.needs.hunger < 62 && tryQueue(familyItem("familyDinner", kid.id))) return;
+        if (weekday && h >= 15 && h < 18 && (kid.schoolGrade || 0) < 85 &&
+            Math.random() < 0.65 && tryQueue(familyItem("familyHomework", kid.id))) return;
+        if (h >= 19 && h < 20.5 && tryQueue(familyItem("familyStory", kid.id))) return;
+        if ((kid.needs.fun < 50 || kid.needs.social < 50) && Math.random() < 0.8 &&
+            tryQueue(familyItem("familyPlay", kid.id))) return;
+      }
+      const needyPet = state.pets.find(pet => pet.needs.hunger < 45 || pet.needs.fun < 35 || pet.needs.clean < 35);
+      if (needyPet) {
+        const act = needyPet.needs.hunger < 45 ? "feed" :
+          needyPet.type === "cat" && needyPet.needs.clean < 35 ? "litter" :
+          needyPet.type === "dog" && needyPet.needs.fun < 35 ? "walk" : "play";
+        if (tryQueue(petItem(act, needyPet.id))) return;
+      }
     }
+
     /* Práce a škola ve všední den ráno. První den zůstávají všichni doma,
        ať hráč hned na začátku nekouká na prázdný dům. */
-    if (clock().day > 1 && weekday && h >= 8 && h < 10 && sim.lastWorkDay !== clock().day) {
-      if (["youngAdult", "adult"].includes(sim.stage) && !sim.retired && sim.needs.energy > 32 && !sim.pregnant) {
-        queueAction(sim, actionItem("work", "frontdoor")); return;
+    if (c.day > 1 && weekday && h >= 7 && h < 10 && sim.lastWorkDay !== c.day) {
+      /* Ranní rutina před odchodem: WC a svačina, ať potřeby nespadnou venku. */
+      if (sim.needs.bladder < 78 && tryQueue(actionItem("toilet", "toilet"))) return;
+      if (sim.needs.hunger < 68 && tryQueue(actionItem("snack", "fridge"))) return;
+    }
+    if (c.day > 1 && weekday && h >= 7.5 && h < 10 && sim.lastWorkDay !== c.day) {
+      if (["youngAdult", "adult"].includes(sim.stage) && !sim.retired && sim.needs.energy > 48 && !sim.pregnant) {
+        if (tryQueue(actionItem("work", "frontdoor"))) return;
       }
-      if ((sim.stage === "child" || sim.stage === "teen") && sim.needs.energy > 30) {
-        queueAction(sim, actionItem("school", "frontdoor")); return;
+      if (["child", "teen"].includes(sim.stage) && sim.needs.energy > 42) {
+        if (tryQueue(actionItem("school", "frontdoor"))) return;
       }
-      if (sim.university && sim.needs.energy > 34) {
-        queueAction(sim, actionItem("university", "frontdoor")); return;
+      if (sim.university && sim.needs.energy > 48) {
+        if (tryQueue(actionItem("university", "frontdoor"))) return;
       }
     }
-    /* Noc: spát. */
-    if ((h >= 23 || h < 5) && sim.needs.energy < 72) {
-      queueAction(sim, actionItem("sleep", "bed")); return;
+
+    /* Večerní rutina před spaním. */
+    if ((isChild && h >= 19.5 && h < 21) || (!isChild && h >= 22 && h < 24)) {
+      if (sim.needs.bladder < 82 && tryQueue(actionItem("toilet", "toilet"))) return;
+      if (sim.needs.hunger < 55 && tryQueue(actionItem("snack", "fridge"))) return;
     }
-    const needs = sim.needs;
-    const worst = C.NEED_KEYS.slice().sort((a, b) => needs[a] - needs[b])[0];
-    if (needs[worst] < 46) {
-      const map = {
-        hunger: () => actionItem(state.money > 80 ? "cook" : "snack", state.money > 80 ? "stove" : "fridge"),
-        energy: () => actionItem(needs.energy < 30 ? "sleep" : "nap", needs.energy < 30 ? "bed" : "sofa"),
-        hygiene: () => actionItem("shower", "shower"),
-        bladder: () => actionItem("toilet", "toilet"),
-        fun: () => {
-          const opts = [["tv", "sofa"], ["read", "bookshelf"], ["pcgame", "pc"], ["plant", "plantLiving"], ["exercise", "rug"]];
-          if (state.owned.console) opts.push(["console", "console"]);
-          const o = opts[Math.floor(Math.random() * opts.length)];
-          return actionItem(o[0], o[1]);
-        },
-        social: () => {
-          const others = state.sims.filter(s => s.id !== sim.id && !s.hidden && s.stage !== "baby");
-          if (others.length && Math.random() < 0.75) {
-            const t = others[Math.floor(Math.random() * others.length)];
-            return socialItem(Math.random() < 0.3 ? "joke" : "talk", t.id);
-          }
-          return actionItem("chatTable", "table");
-        }
-      };
-      const item = map[worst]();
-      /* Obsazený objekt: zkusit jinou zábavu, jinak počkat. */
-      if (item.objectId) {
-        const obj = objectById(item.objectId);
-        if (obj && objectUsers(obj.id, sim.id) >= objectCapacity(obj)) {
-          if (worst === "fun") { queueAction(sim, actionItem("read", "bookshelf")); return; }
-          sim.idleCheckAt = state.totalMinutes + 10;
-          return;
-        }
-      }
-      queueAction(sim, item);
-      return;
+    /* Spánek včas: dítě ve 20:30, dospělí v noci. */
+    if (isChild && (h >= 20.5 || h < 5) && sim.needs.energy < 88) {
+      if (tryQueue(actionItem("sleep", "bed"))) return;
     }
-    /* Volný čas: občas něco příjemného, hraní s mazlíčkem, partner. */
-    if (Math.random() < 0.35) {
-      if (state.pets.length && Math.random() < 0.4) {
-        const pet = state.pets[Math.floor(Math.random() * state.pets.length)];
-        queueAction(sim, petItem(pet.needs.fun < 55 ? "play" : "cuddle", pet.id));
-        return;
-      }
-      if (sim.partnerId && Math.random() < 0.35) {
-        const partner = simById(sim.partnerId);
-        if (partner && !partner.hidden) { queueAction(sim, socialItem("hug", partner.id)); return; }
-      }
-      const opts = [["tv", "sofa"], ["read", "bookshelf"], ["plant", "plantLiving"], ["chatTable", "table"], ["exercise", "rug"]];
-      const o = opts[Math.floor(Math.random() * opts.length)];
-      queueAction(sim, actionItem(o[0], o[1]));
+    if (!isChild && (h >= 23 || h < 5) && sim.needs.energy < 78) {
+      if (tryQueue(actionItem("sleep", "bed"))) return;
     }
+    /* Dítě odpoledne: úkoly/učení, pak hraní. */
+    if (isChild && weekday && h >= 15 && h < 17.5 && sim.needs.energy > 50 && (sim.schoolGrade || 0) < 90 &&
+        Math.random() < 0.6) {
+      const item = pickFree([actionItem("study", "pc"), actionItem("read", "bookshelf")]);
+      if (item && tryQueue(item)) return;
+    }
+
+    /* Potřeby s předstihem: prahy nad červenou zónou, nejurgentnější první. */
+    const thresholds = { hunger: 58, energy: h >= 19 ? 55 : 45, hygiene: 48,
+      bladder: 60, fun: 45, social: 45 };
+    const urgent = C.NEED_KEYS
+      .filter(k => sim.needs[k] < thresholds[k])
+      .sort((a, b) => (sim.needs[a] - thresholds[a]) - (sim.needs[b] - thresholds[b]));
+    for (const key of urgent) {
+      let options = [];
+      if (key === "hunger") {
+        options = isChild
+          ? [actionItem("snack", "fridge"), actionItem("snack", "counter")]
+          : [actionItem(state.money > 120 ? "cook" : "snack", "stove"),
+             actionItem("snack", "fridge"), actionItem("cook", "table")];
+      } else if (key === "energy") {
+        options = sim.needs.energy < 35 || h >= 20
+          ? [actionItem("sleep", "bed"), actionItem("nap", "sofa"), actionItem("nap", "rug")]
+          : [actionItem("nap", "sofa"), actionItem("sleep", "bed"), actionItem("nap", "rug")];
+      } else if (key === "hygiene") {
+        options = [actionItem("shower", "shower"), actionItem("wash", "sink")];
+      } else if (key === "bladder") {
+        options = [actionItem("toilet", "toilet")];
+      } else if (key === "fun") {
+        options = isChild
+          ? [actionItem("tv", "sofa"), actionItem("read", "bookshelf"), actionItem("dance", "rug"),
+             actionItem("pcgame", "pc"), actionItem("plant", "plantLiving")]
+          : [actionItem("tv", "sofa"), actionItem("read", "bookshelf"), actionItem("pcgame", "pc"),
+             actionItem("plant", "plantLiving"), actionItem("exercise", "rug"), actionItem("music", "sofa")];
+        if (state.owned.console) options.push(actionItem("console", "console"));
+      } else if (key === "social") {
+        const others = state.sims.filter(s => s.id !== sim.id && !s.hidden && s.stage !== "baby");
+        options = others.map(o => socialItem(Math.random() < 0.35 ? "joke" : "talk", o.id));
+        options.push(actionItem("chatTable", "table"));
+      }
+      const item = pickFree(options);
+      if (item && tryQueue(item)) return;
+      /* Obsazeno: akce počká ve frontě místo odmítnutí. */
+      const waiting = options.find(o => o && !queued(o.actionId));
+      if (waiting && sim.needs[key] < 35 && tryQueue(waiting)) return;
+    }
+
+    /* Volný čas: přání, rodina, mazlíček, partner, dovednost – vždy něco. */
+    if (sim.wish && Math.random() < 0.55) {
+      const wishObjects = { cook: "stove", read: "bookshelf", exercise: "rug", pcwork: "pc",
+        write: "pc", tv: "sofa", plant: "plantLiving", study: "pc", dance: "rug" };
+      if (sim.wish.action === "familyStory") {
+        const kid = state.sims.find(s => ["child", "teen"].includes(s.stage) && !s.hidden);
+        if (kid && tryQueue(familyItem("familyStory", kid.id))) return;
+      } else if (["talk", "joke"].includes(sim.wish.action)) {
+        const other = state.sims.find(s => s.id !== sim.id && !s.hidden && s.stage !== "baby");
+        if (other && tryQueue(socialItem(sim.wish.action, other.id))) return;
+      } else if (wishObjects[sim.wish.action] && canDoAction(sim, sim.wish.action) === null) {
+        const item = actionItem(sim.wish.action, wishObjects[sim.wish.action]);
+        if ((!item.objectId || free(item.objectId)) && tryQueue(item)) return;
+      }
+    }
+    if (state.pets.length && Math.random() < 0.35) {
+      const pet = state.pets[Math.floor(Math.random() * state.pets.length)];
+      if (tryQueue(petItem(pet.needs.fun < 60 ? "play" : "cuddle", pet.id))) return;
+    }
+    if (sim.partnerId && Math.random() < 0.35) {
+      const partner = simById(sim.partnerId);
+      if (partner && !partner.hidden && tryQueue(socialItem("hug", partner.id))) return;
+    }
+    const leisure = isChild
+      ? [actionItem("read", "bookshelf"), actionItem("tv", "sofa"), actionItem("dance", "rug"),
+         actionItem("plant", "plantLiving"), actionItem("pcgame", "pc")]
+      : [actionItem("read", "bookshelf"), actionItem("tv", "sofa"), actionItem("plant", "plantLiving"),
+         actionItem("chatTable", "table"), actionItem("exercise", "rug"), actionItem("write", "pc"),
+         actionItem("study", "pc")];
+    const item = pickFree(leisure);
+    if (item) tryQueue(item);
   }
 
   /* Mazlíčci: potřeby + potulování po domě. */
@@ -647,6 +827,18 @@
     }
   }
 
+  /* Varování před účty večer předem, jen jednou na den. */
+  function maybeBillWarning() {
+    const c = clock();
+    if (c.hour < 20) return;
+    if (state.billWarningDay === c.day + 1) return;
+    state.billWarningDay = c.day + 1;
+    const bills = C.dailyBills(state.owned, state);
+    toast("🧾 Zítra se strhnou účty " + fmtMoney(bills) +
+      (state.money < bills ? " – pozor, peníze nemusí stačit!" : ""));
+    C.addDiary(state, "🧾 Připomínka: zítra se strhnou účty " + fmtMoney(bills) + ".");
+  }
+
   /* Přechod na nový den: účty, narozeniny, svátky, růst dětí, počasí. */
   function onNewDay(day) {
     const bills = C.dailyBills(state.owned, state);
@@ -657,7 +849,10 @@
       if (state.money < 0) toast("⚠️ Domácnost je v minusu! Pošli někoho do práce.");
     }
     const season = C.seasonOf(day), weather = C.weatherOf(day);
-    toast(season.icon + " Den " + day + " · " + C.dayName(day) + " · " + weather.icon + " " + weather.label);
+    const goal = C.dailyGoalDef(state);
+    C.addDiary(state, "🎯 Denní cíl: " + goal.icon + " " + goal.label +
+      " (" + goal.target + "×), odměna " + fmtMoney(goal.reward) + ".");
+    toast(season.icon + " Den " + day + " · " + C.dayName(day) + " · 🎯 " + goal.label);
     const holiday = C.holidayOf(day);
     if (holiday) {
       C.addDiary(state, holiday.icon + " Dnes je " + holiday.label + "!");
@@ -670,7 +865,7 @@
         C.applyNeedEffects(sim, { fun: 25, social: 15 });
         bubble(sim, "🎂", 60);
       }
-      if (!sim.wish && C.isAdultStage(sim.stage)) sim.wish = C.makeWish(Math.random);
+      if (!sim.wish && sim.stage !== "baby") sim.wish = C.makeWish(Math.random, null, sim.stage);
     }
     C.ageOneDay(state);
     C.checkAchievements(state);
@@ -749,7 +944,7 @@
     const h = clock().hour;
     const adultsHome = state.sims.filter(s => C.isAdultStage(s.stage) && !s.hidden && s.alive !== false);
     if (h < 7 || h >= 22 || adultsHome.length === 0) {
-      state.nextEventAt = state.totalMinutes + 90;
+      state.nextEventAt = state.totalMinutes + 180;
       return;
     }
     let ev = C.pickEvent(state, Math.random);
@@ -796,12 +991,14 @@
       }
       btn.onclick = () => {
         const res = C.applyEventChoice(state, choice, sim, other);
-        const diaryText = choice.effects && choice.effects.diary
+        const hint = choiceHint(choice);
+        const diaryText = (choice.effects && choice.effects.diary
           ? C.fillText(choice.effects.diary, sim.name, other.name)
-          : ev.icon + " " + ev.title + ": " + C.fillText(choice.label, sim.name, other.name);
+          : ev.icon + " " + ev.title + ": " + C.fillText(choice.label, sim.name, other.name)) +
+          (hint ? " (" + hint + ")" : "");
         C.addDiary(state, diaryText);
         if (res.promoted) promotion(sim);
-        state.nextEventAt = state.totalMinutes + 360 + Math.random() * 360;
+        state.nextEventAt = state.totalMinutes + 720 + Math.random() * 360;
         eventOpen = false;
         closeOverlay();
         updateSimBar(true);
@@ -823,7 +1020,7 @@
   const SPRITE_FALLBACK = {
     house: "assets/house.webp",
     anna: "assets/sim-anna.webp", martin: "assets/sim-martin.webp", elena: "assets/sim-elena.webp",
-    woman: "assets/sim-woman.webp", man: "assets/sim-man.webp", child: "assets/sim-child.webp",
+    woman: "assets/sim-woman.webp", man: "assets/sim-man.webp", child: "assets/sim-child.webp", girl: "assets/sim-girl.webp",
     senior: "assets/sim-senior.webp", baby: "assets/sim-baby.webp",
     dog: "assets/pet-dog.webp", cat: "assets/pet-cat.webp", horse: "assets/pet-horse.webp",
     rabbit: "assets/pet-rabbit.webp", hamster: "assets/pet-hamster.webp", parrot: "assets/pet-parrot.webp"
@@ -843,10 +1040,14 @@
   }
   function artReady(key) { const img = ART[key]; return !!(img && img.ready && img.naturalWidth > 0); }
   function spriteKeyForSim(sim) {
-    if (sim.id === "anna" || sim.id === "martin" || sim.id === "elena") return sim.id;
+    /* Věk má přednost před výchozím spritem: Elena je dítě, ne dospělá. */
     if (sim.stage === "baby" || sim.stage === "toddler") return "baby";
-    if (sim.stage === "child" || sim.stage === "teen") return "child";
+    if (sim.stage === "child" || sim.stage === "teen") {
+      if (sim.id === "elena" || ["Cop", "Dlouhé rovné", "Vlny", "Bob"].includes(sim.hairStyle)) return "girl";
+      return "child";
+    }
     if (sim.stage === "senior") return "senior";
+    if (sim.id === "anna" || sim.id === "martin" || sim.id === "elena") return sim.id;
     if (["Dlouhé rovné", "Vlny", "Dredy", "Bob", "Drdol", "Cop", "Kudrnaté"].includes(sim.hairStyle)) return "woman";
     if (["Krátké", "Mohawk", "Pleš"].includes(sim.hairStyle)) return "man";
     let hash = 0; for (const ch of String(sim.id)) hash = (hash * 31 + ch.charCodeAt(0)) % 997;
@@ -2227,6 +2428,14 @@
       wishEl.hidden = false;
       wishEl.textContent = "🎁 " + sim.wish.icon + " " + sim.wish.label + " (" + sim.wish.progress + "/" + sim.wish.target + ")";
     } else wishEl.hidden = true;
+    const goalEl = $("selectedGoal");
+    if (goalEl) {
+      const goal = C.dailyGoalDef(state);
+      const current = state.dailyGoal;
+      goalEl.textContent = "🎯 " + goal.icon + " " + goal.label + " (" +
+        Math.min(current.progress, goal.target) + "/" + goal.target + ")" +
+        (current.done ? " ✓" : " · +" + fmtMoney(goal.reward));
+    }
 
     const needsBox = $("needs");
     needsBox.innerHTML = C.NEED_KEYS.map(key => {
@@ -2271,6 +2480,19 @@
         chip.appendChild(cancel);
         row.appendChild(chip);
       }
+      if (items.length) {
+        const clear = document.createElement("button");
+        clear.type = "button";
+        clear.className = "qclear";
+        clear.textContent = "🗑️ Zrušit celou frontu";
+        clear.onclick = () => {
+          sim.queue = [];
+          if (sim.current) cancelCurrent(sim);
+          toast("🗑️ Fronta " + sim.name + " zrušena");
+          updateSimBar(true);
+        };
+        row.appendChild(clear);
+      }
     }
   }
 
@@ -2305,6 +2527,7 @@
     else if (kind === "placed") openPlacedSheet(data);
     else if (kind === "edit") openEditSheet(data);
     else if (kind === "pets") openPetsSheet();
+    else if (kind === "family") openFamilySheet(data);
   }
 
   function canDoAction(sim, actionId) {
@@ -2327,9 +2550,12 @@
       .sort((p, q) => Math.abs(q[1]) - Math.abs(p[1])).slice(0, 2)
       .map(([k, v]) => C.NEED_LABELS[k] + " " + (v > 0 ? "+" : "−")).join(" · ");
     const moneyFx = a.money ? " · +" + fmtMoney(a.money) : "";
+    const obj = objectById(objectId);
+    const occupied = obj && objectUsers(obj.id, sim.id) >= objectCapacity(obj);
     return "<button type=\"button\" class=\"action-btn\" data-act=\"" + actionId + "\" data-obj=\"" + objectId + "\"" +
       (reason ? " disabled" : "") + "><span class=\"aicon\">" + a.icon + "</span><span>" + a.label +
-      "<small>" + (reason || dur + (a.cost ? " · " + fmtMoney(a.cost) : "") + (fx ? " · " + fx : "") + moneyFx) + "</small></span></button>";
+      "<small>" + (reason || dur + (a.cost ? " · " + fmtMoney(a.cost) : "") + (fx ? " · " + fx : "") + moneyFx +
+        (occupied ? " · ⏳ obsazeno, počká ve frontě" : "")) + "</small></span></button>";
   }
 
   function openObjectSheet(objectId) {
@@ -2406,6 +2632,38 @@
     setActiveTab("home");
   }
 
+  function familyButtonsHtml(actor, kid) {
+    if (!C.isAdultStage(actor.stage) || !["child", "teen"].includes(kid.stage)) return "";
+    let html = "<h3>👨‍👩‍👧 Společně s " + esc(kid.name) + "</h3><div class=\"action-grid\">";
+    for (const actId of Object.keys(C.FAMILY_ACTIONS)) {
+      const a = C.FAMILY_ACTIONS[actId];
+      const fx = Object.entries(a.targetEffects || {}).filter(([, v]) => v >= 20)
+        .map(([k]) => C.NEED_LABELS[k] + " +").slice(0, 2).join(" · ");
+      html += "<button type=\"button\" class=\"action-btn\" data-family=\"" + actId +
+        "\" data-target=\"" + kid.id + "\"><span class=\"aicon\">" + a.icon + "</span><span>" + a.label +
+        "<small>" + a.duration + " min" + (a.cost ? " · " + fmtMoney(a.cost) : "") +
+        " · vztah +" + a.relation + (fx ? " · " + fx : "") + "</small></span></button>";
+    }
+    return html + "</div>";
+  }
+  function openFamilySheet(kidId) {
+    const kid = simById(kidId);
+    if (!kid) return;
+    const actor = C.isAdultStage(selected().stage) ? selected() :
+      state.sims.find(s => C.isAdultStage(s.stage) && !s.hidden);
+    if (!actor) { toast("Nejdřív vyber dospělého."); return; }
+    state.selectedId = actor.id;
+    const rel = C.getRelation(state, actor.id, kid.id);
+    let html = "<p class=\"muted\">" + esc(actor.name) + " a " + esc(kid.name) +
+      " · vztah <b>" + rel + "</b> · " + C.stageLabel(kid.stage) +
+      (kid.stage === "child" ? " · škola ve všední dny · známky " + Math.round(kid.schoolGrade || 0) : "") + "</p>";
+    html += familyButtonsHtml(actor, kid);
+    html += socialButtonsHtml(actor, kid);
+    openSheet("family", "👨‍👩‍👧 " + kid.name, html, kidId);
+    setActiveTab("home");
+    updateSimBar(true);
+  }
+
   function openPetSheet(petId) {
     const pet = petById(petId);
     if (!pet) return;
@@ -2454,9 +2712,12 @@
       if (actId === "babyTry" && !C.canTryBaby(state, actor, target)) {
         reason = actor.partnerId !== target.id ? "nejdřív partnerství" : "vztah 65+ a místo";
       }
+      const fx = Object.entries(a.effects || {}).filter(([, v]) => v >= 14)
+        .map(([k]) => C.NEED_LABELS[k] + " +").slice(0, 2).join(" · ");
       html += "<button type=\"button\" class=\"chip-btn" + (a.romance ? " romance" : "") + "\" data-social=\"" + actId +
         "\" data-target=\"" + target.id + "\"" + (reason ? " disabled title=\"" + reason + "\"" : "") + ">" +
-        a.icon + " " + a.label + (reason ? " <small>(" + reason + ")</small>" : "") + "</button>";
+        a.icon + " " + a.label + " <small>(" + (reason || a.duration + " min · vztah " +
+          (a.relation > 0 ? "+" : "") + a.relation + (fx ? " · " + fx : "")) + ")</small></button>";
     }
     return html + "</div>";
   }
@@ -2630,7 +2891,7 @@
     html += "<label class=\"field\" for=\"importCode\">Načíst kód uložení</label>" +
       "<textarea id=\"importCode\" placeholder=\"Sem vlož kód…\"></textarea>" +
       "<button type=\"button\" class=\"big-btn secondary\" data-import-save=\"1\">📥 Načíst uložení</button>";
-    html += "<h3>🏠 Nová hra</h3><p class=\"muted\">Smaže současnou domácnost a začne znovu s Terezou, Martinem a Elenou.</p>" +
+    html += "<h3>🏠 Nová hra</h3><p class=\"muted\">Smaže současnou domácnost a začne znovu s Annou, Martinem a jejich šestiletou Elenou. Jména si pak můžeš přepsat tlačítkem ✏️ Upravit jméno a vzhled.</p>" +
       "<button type=\"button\" class=\"big-btn danger\" data-new-game=\"1\">🗑️ Začít novou hru</button>";
     html += "<h3>ℹ️ Jak hrát</h3><p>Klepni na nábytek a vyber akci. Klepni na postavičku nebo portrét pro výběr. " +
       "V záložce Lidé najdeš vztahy, dovednosti, flirt i partnerství. V obchodě koupíš psa, kočku i vylepšení domu. " +
@@ -2654,6 +2915,8 @@
       if (queueAction(actor, socialItem(d.social, d.target))) { closeSheet(); }
     } else if (d.petact) {
       if (queueAction(actor, petItem(d.petact, d.pet))) { closeSheet(); }
+    } else if (d.family) {
+      if (queueAction(actor, familyItem(d.family, d.target))) { closeSheet(); }
     } else if (d.baby) {
       if (queueAction(actor, babyItem(d.baby, d.kid))) { closeSheet(); }
     } else if (d.select) {
@@ -2807,6 +3070,8 @@
     }
     if (bestSim) {
       if (bestSim.stage === "baby") { state.selectedId = bestSim.id; updateSimBar(true); openObjectSheet("crib"); return; }
+      if (["child", "teen"].includes(bestSim.stage) && C.isAdultStage(selected().stage) &&
+          selected().id !== bestSim.id) { openFamilySheet(bestSim.id); return; }
       state.selectedId = bestSim.id;
       updateSimBar(true);
       toast(faceOf(bestSim) + " " + bestSim.name + " · " + C.moodLabel(C.moodOf(bestSim)) + " nálada");
@@ -2833,6 +3098,12 @@
         openObjectSheet(obj.id);
         return;
       }
+    }
+    /* Klepnutí na podlahu: vybraná postavička tam dojde. */
+    const sim = selected();
+    if (sim && !sim.hidden && sim.stage !== "baby") {
+      const tx = C.clamp(x, 3, 97), ty = C.clamp(y, 3, 88);
+      if (queueAction(sim, moveItem(tx, ty))) toast("👣 " + sim.name + " jde na označené místo");
     }
   });
   function openNeighborSheet() {
@@ -3069,6 +3340,7 @@
           relationBarHtml(rel) + "<span class=\"rel-val\">💬" + rel + " 💘" + rom + "</span></div>";
       }
       html += socialButtonsHtml(actor, sim);
+      html += familyButtonsHtml(actor, sim);
       if (actor.id !== sim.id && actor.stage !== "baby" && sim.stage !== "baby") {
         html += "<div class=\"search-row\"><select id=\"social2-" + sim.id + "\">" +
           D.SOCIAL2.map(i => "<option value=\"" + i.id + "\">" + i.icon + " " + esc(i.categoryLabel) + ": " + esc(i.label) + "</option>").join("") +
@@ -3470,6 +3742,7 @@
       for (const pet of state.pets) tickPet(pet, dtGame, dtReal);
       tickNeighbor(dtReal);
       checkBirths();
+      maybeBillWarning();
       maybeEvent();
       if (Date.now() - lastSaveAt > 10000) save(true);
     }
@@ -3492,7 +3765,8 @@
       "<p><b>1. Klepni na nábytek</b> v domě a vyber akci. U tlačítka vidíš čas, cenu a účinek, třeba Hlad +.</p>" +
       "<p><b>2. Dole vyber postavičku</b> v portrétech. Pod domem jsou její potřeby a fronta akcí, ✕ akci zruší.</p>" +
       "<p><b>3. Záložky dole</b>: Město = výlety a místa, Lidé = vztahy a úprava, Stavba = katalog a dům, Příběhy = deník a recepty, Více = nastavení a uložení.</p>" +
-      "<p><b>Jméno a vzhled</b> změníš tlačítkem ✏️ Upravit jméno a vzhled pod domem (nebo ✏️ Upravit v záložce Lidé) a <b>mazlíčka koupíš</b> tlačítkem 🐾 Koupit mazlíčka pod domem nebo nahoře v záložce Lidé.</p>" +
+      "<p>Začínáš s rodinou: <b>2 dospělí a šestiletá holka</b>. <b>Jméno a vzhled</b> změníš tlačítkem ✏️ Upravit jméno a vzhled pod domem (nebo ✏️ Upravit v záložce Lidé) a <b>mazlíčka koupíš</b> tlačítkem 🐾 Koupit mazlíčka pod domem nebo nahoře v záložce Lidé.</p>" +
+      "<p><b>Klepnutí na podlahu</b> pošle vybranou postavičku na místo, <b>klepnutí na dítě</b> otevře společné akce (pohádka, hraní, úkoly, večeře). Obsazený nábytek počká ve frontě a celou frontu zrušíš tlačítkem 🗑️ pod domem. Každý den má domácnost <b>denní cíl 🎯</b> s odměnou a večer přijde varování před účty.</p>" +
       "<p class=\"muted\">Nahoře jsou peníze, čas, počasí a rychlost ⏸ ▶ ⏩. Android Back zavře otevřený panel nebo událost. Hra se ukládá sama do telefonu a po instalaci na plochu funguje offline.</p></div>");
     setActiveTab("home");
   }

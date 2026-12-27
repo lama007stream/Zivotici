@@ -1,6 +1,6 @@
 # Životíci – kompletní edice 🏠
 
-Česká mobilní browserová hra o domácnosti **v3.0.2 – malovaná grafika** (generovaný malovaný 2.5D dům v řezu, velké malované postavičky a mazlíčci jako sprity, portréty z postav, stíny, den/noc a teplé světlo lamp). Vlastní 2D hra inspirovaná mechanikami životních simulátorů typu The Sims — bez zkopírovaného obsahu, assetů, loga ani textů z The Sims. Čistý HTML/CSS/JavaScript, žádné závislosti, vlastní obrázkové assety vložené v `assets.js`, funguje offline jako PWA.
+Česká mobilní browserová hra o domácnosti **v3.0.3 – malovaná grafika** (generovaný malovaný 2.5D dům v řezu, velké malované postavičky a mazlíčci jako sprity, portréty z postav, stíny, den/noc a teplé světlo lamp). Vlastní 2D hra inspirovaná mechanikami životních simulátorů typu The Sims — bez zkopírovaného obsahu, assetů, loga ani textů z The Sims. Čistý HTML/CSS/JavaScript, žádné závislosti, vlastní obrázkové assety vložené v `assets.js`, funguje offline jako PWA.
 
 Poctivě: není to 3D hra a neobsahuje přesný obsah The Sims ani jeho rozšíření. Je to co nejúplnější funkční 2D obdoba jejich systémů v jednom balíčku — dům, město, rodina a generace, kariéry, podnikání, mazlíčci, roční období, nadpřirozeno a příběhy.
 
@@ -28,6 +28,8 @@ Poctivě: není to 3D hra a neobsahuje přesný obsah The Sims ani jeho rozší�
 Každá katalogová položka jde koupit, umístit do domu, použít, přesunout, otočit a prodat; má cenu, pohodlí, kvalitu, barvu a reálný účinek na potřeby a dovednosti.
 
 ## Systémy
+
+- **Výchozí rodina**: 2 dospělí partneři a jejich šestiletá dcera (jméno Elena, jde přepsat tlačítkem ✏️ Upravit jméno a vzhled). Rozehraný save s původní trojicí dospělých se na rodinu převede jednorázově bez ztráty peněz, mazlíčků a postupu.
 
 - **Dům na canvasu**: malovaný 2.5D řez domem (kuchyň, ložnice, chodba, obývák, koupelna, zahrada) s velkými malovanými postavičkami a mazlíčky, jmenovkami, bublinami, zvýrazněním klepnutého nábytku, den/noc tónováním, světlem lamp, počasím nad zahradou, umístěným katalogovým nábytkem, bazénem a záhony. Když se obrázek nenačte, hra se vrátí k původnímu kreslenému domu a nespadne.
 - **Stavba**: 10 šablon domů/pozemků a stěhování, podlahy, tapety a barvy stěn, střechy, okna, dveře, bazén, zahrada, plot, termostat. Vyhledávání a filtr v katalogu, detail položky.
@@ -80,3 +82,4 @@ python3 -m http.server 8000  # lokální náhled
 ```
 
 Struktura: `index.html`, `styles.css`, `data.js` (databáze), `core.js` (čistá logika, testovatelná v Node), `app.js` (UI + simulace + kreslení), `sw.js` + `manifest.webmanifest` (PWA), `tests/`.
+- **Hratelnost v3.0.3:** autonomie doplňuje potřeby s předstihem a neopakuje akce, dítě má režim škola–úkoly–hraní–spánek ve 20:30, rodiče se sami starají o dítě a mazlíčky, klepnutí na podlahu pošle postavičku na místo, klepnutí na dítě otevře společné akce (pohádka, hraní, úkoly, večeře), obsazený nábytek počká ve frontě, celá fronta jde zrušit jedním tlačítkem, denní cíl domácnosti 🎯 dává odměnu, přání po splnění hned nahradí nové a večer přijde varování před účty.
