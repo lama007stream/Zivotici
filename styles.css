@@ -368,3 +368,69 @@ details.card summary{min-height:44px;display:flex;align-items:center}
   #simBar{margin:6px;padding:7px 9px}
   .portrait .face{height:46px}
 }
+
+/* v3.0.1: oprava prázdného panelu, stavů portrétů a prázdného domu */
+/* display:flex u #sheet/#eventBackdrop přebíjelo atribut hidden – prázdný
+   krémový panel dole a ztmavená hra. Hidden musí vždy vyhrát. */
+[hidden]{display:none!important}
+
+/* Stav pod portrétem musí být vidět (v2.2 ho schovalo kvůli místu). */
+.portrait{width:70px;min-height:0}
+.portrait .face{height:44px}
+.portrait .pmood{
+  display:flex;align-items:center;justify-content:center;text-align:center;
+  font-size:10.5px;line-height:1.2;color:var(--muted);
+  white-space:normal;overflow-wrap:anywhere;min-height:26px;
+}
+.portrait .pmood.away{
+  color:#fff;background:var(--green);font-weight:800;border-radius:99px;
+  padding:1px 5px;margin-top:2px;
+}
+.portrait.pet .face{height:44px;line-height:44px}
+
+/* Pruh „všichni jsou pryč“ nad domem */
+#awayBanner{
+  position:absolute;left:50%;top:10px;transform:translateX(-50%);z-index:6;
+  background:rgba(38,49,42,.92);color:#fff;font-size:13.5px;font-weight:700;
+  padding:8px 14px;border-radius:14px;max-width:94%;text-align:center;
+  box-shadow:0 4px 14px rgba(0,0,0,.3);pointer-events:none;line-height:1.35;
+}
+
+/* Onboarding: vycentrovaná karta s okraji, celá viditelná i s Chrome lištou */
+#onboarding{
+  align-items:center;padding:14px;
+  padding-top:max(14px,env(safe-area-inset-top));
+  padding-bottom:max(14px,env(safe-area-inset-bottom));
+  padding-left:max(14px,env(safe-area-inset-left));
+  padding-right:max(14px,env(safe-area-inset-right));
+}
+#onboardingCard{
+  width:min(460px,100%);border-radius:24px;display:flex;flex-direction:column;
+  max-height:calc(100dvh - 28px);padding:16px 18px 14px;overflow:hidden;
+}
+.onboarding-icon{font-size:34px;flex:0 0 auto}
+#onboardingCard h2{flex:0 0 auto}
+#onboardingCard ol{overflow-y:auto;min-height:0;flex:1 1 auto}
+#onboardingCard .big-btn{flex:0 0 auto}
+
+/* Sheet: nadpis a ✕ vždy viditelné, tělo scrolluje uvnitř, spodek nad gesty */
+#sheet{max-height:calc(100dvh - max(10px,env(safe-area-inset-top)))}
+#sheetHead{flex:0 0 auto}
+#sheetBody{flex:1 1 auto;min-height:0}
+
+/* Událost stejně jako onboarding – vycentrovaná karta */
+#eventBackdrop{
+  align-items:center;padding:14px;
+  padding-top:max(14px,env(safe-area-inset-top));
+  padding-bottom:max(14px,env(safe-area-inset-bottom));
+  padding-left:max(14px,env(safe-area-inset-left));
+  padding-right:max(14px,env(safe-area-inset-right));
+}
+#eventCard{
+  width:min(460px,100%);border-radius:24px;
+  max-height:calc(100dvh - 28px);padding:18px 18px 14px;
+}
+@media(max-width:430px){
+  .portrait{width:66px}
+  .portrait .face{height:42px}
+}

@@ -1,4 +1,4 @@
-/* Životíci – databáze kompletní edice v3.0.0.
+/* Životíci – databáze kompletní edice v3.0.1.
    Vlastní český obsah inspirovaný mechanikami životních simulátorů.
    Žádný zkopírovaný obsah, asset, logo ani text z The Sims. */
 (function (root, factory) {

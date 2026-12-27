@@ -8,7 +8,7 @@
   const D = (typeof module !== "undefined" && module.exports && typeof require === "function")
     ? require("./data.js") : root.ZivoticiData;
 
-  const VERSION = "3.0.0";
+  const VERSION = "3.0.1";
   const SAVE_VERSION = 2;
   const HOUSEHOLD_LIMIT = 8;
   const NEED_KEYS = ["hunger", "energy", "hygiene", "bladder", "fun", "social"];

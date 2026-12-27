@@ -1,4 +1,4 @@
-/* Životíci v3.0.0 malovaná grafika – herní aplikace (canvas dům + panely). Logika v core.js, databáze v data.js. */
+/* Životíci v3.0.1 malovaná grafika – herní aplikace (canvas dům + panely). Logika v core.js, databáze v data.js. */
 (function () {
   "use strict";
   const C = window.ZivoticiCore;
@@ -223,9 +223,43 @@
     bubble(sim, item.icon, 20);
   }
 
+  /* Kdy se postavička vrátí z práce/školy/výletu (absolutní herní minuty). */
+  function returnAt(sim) {
+    if (sim.atWorkUntil && sim.atWorkUntil > state.totalMinutes) return sim.atWorkUntil;
+    if (sim.current && sim.current.phase === "away") return state.totalMinutes + Math.max(0, sim.current.remaining || 0);
+    return 0;
+  }
+  function awayWhere(sim) {
+    const id = sim.current && sim.current.actionId;
+    if (id === "work") return "v práci";
+    if (id === "school") return "ve škole";
+    if (id === "university") return "na univerzitě";
+    if (id === "gig") return "na brigádě";
+    if (id === "travel") return "na výletě";
+    return "pryč";
+  }
+  function awayLabel(sim) {
+    const at = returnAt(sim);
+    return awayWhere(sim) + (at ? " do " + C.clockOf(at).text : "");
+  }
+
   function cancelCurrent(sim) {
     if (!sim.current) return;
-    if (sim.current.phase === "away") { toast(sim.name + " je pryč, akci nejde zrušit."); return; }
+    if (sim.current.phase === "away") {
+      /* Zavolat domů: postavička se hned objeví u vstupních dveří, bez výplaty. */
+      const where = awayWhere(sim);
+      sim.current = null;
+      sim.path = [];
+      sim.hidden = false;
+      sim.atWorkUntil = 0;
+      sim.x = 88; sim.y = 44;
+      sim.idleCheckAt = state.totalMinutes + 20;
+      bubble(sim, "🏠", 20);
+      toast("🏠 " + sim.name + " je zpět doma (odvoláno: " + where + ").");
+      C.addDiary(state, "🏠 " + sim.name + " se vrátil/a domů dřív (" + where + ").");
+      updateSimBar(true);
+      return;
+    }
     sim.current = null;
     sim.path = [];
     bubble(sim, "✋", 10);
@@ -486,8 +520,9 @@
       const hungryPet = state.pets.find(p => p.needs.hunger < 30);
       if (hungryPet && Math.random() < 0.8) { queueAction(sim, petItem("feed", hungryPet.id)); return; }
     }
-    /* Práce a škola ve všední den ráno. */
-    if (weekday && h >= 8 && h < 10 && sim.lastWorkDay !== clock().day) {
+    /* Práce a škola ve všední den ráno. První den zůstávají všichni doma,
+       ať hráč hned na začátku nekouká na prázdný dům. */
+    if (clock().day > 1 && weekday && h >= 8 && h < 10 && sim.lastWorkDay !== clock().day) {
       if (["youngAdult", "adult"].includes(sim.stage) && !sim.retired && sim.needs.energy > 32 && !sim.pregnant) {
         queueAction(sim, actionItem("work", "frontdoor")); return;
       }
@@ -2130,10 +2165,26 @@
       btn.classList.toggle("active", Number(btn.dataset.speed) === state.speed);
     });
   }
+  /* Když jsou všichni pryč, dům není chyba – řekneme to nahlas nad domem. */
+  function updateAwayBanner() {
+    const banner = $("awayBanner");
+    if (!banner) return;
+    const alive = state.sims.filter(s => s.alive !== false);
+    const away = alive.filter(s => s.hidden);
+    if (!alive.length || away.length !== alive.length) { banner.hidden = true; return; }
+    const places = [...new Set(away.map(awayWhere))];
+    const first = Math.min(...away.map(returnAt).filter(Boolean));
+    banner.textContent = "🧳 Všichni jsou " + (places.length === 1 ? places[0] : "pryč") + "." +
+      (first && isFinite(first) ? " Vrátí se v " + C.clockOf(first).text + "." : "") +
+      " Zavolat domů jde ✕ u akce dole.";
+    banner.hidden = false;
+  }
   function updateSimBar(force) {
     updateTopbar();
     const sim = selected();
-    const sig = state.sims.map(s => s.id + s.name + s.stage + (s.hidden ? "h" : "") + (s.pregnant ? "p" : "")).join(",") +
+    const sig = state.sims.map(s => s.id + s.name + s.stage +
+      (s.hidden ? "h" + (s.current ? s.current.actionId : "") + Math.round(returnAt(s)) : C.moodLabel(C.moodOf(s))) +
+      (s.pregnant ? "p" : "")).join(",") +
       "|" + state.pets.map(p => p.id + p.name).join(",") + "|" + state.selectedId;
     if (force || sig !== portraitsSig) {
       portraitsSig = sig;
@@ -2147,7 +2198,7 @@
         btn.setAttribute("role", "option");
         btn.innerHTML = "<span class=\"face\"><img class=\"portrait-img\" alt=\"\" src=\"" + SPRITE_SRC[spriteKeyForSim(s)] + "\" onerror=\"this.outerHTML=\'" + "👤" + "\'\"></span>" +
           "<span class=\"pname\">" + esc(s.name) + "</span>" +
-          "<span class=\"pmood\">" + (s.hidden ? (s.current && s.current.actionId === "school" ? "ve škole" : "v práci") : C.moodLabel(C.moodOf(s))) + "</span>" +
+          "<span class=\"pmood" + (s.hidden ? " away" : "") + "\">" + (s.hidden ? esc(awayLabel(s)).replace(" do ", "<br>do ") : C.moodLabel(C.moodOf(s))) + "</span>" +
           (s.pregnant ? "<span class=\"badge\">🤰</span>" : "");
         btn.onclick = () => { state.selectedId = s.id; updateSimBar(true); };
         box.appendChild(btn);
@@ -2164,10 +2215,12 @@
       }
       box.scrollLeft = scroll;
     }
+    updateAwayBanner();
     $("selectedName").textContent = sim.name + " · " + C.stageLabel(sim.stage) + (sim.occult !== "human" ? " " + faceOf(sim) : "") +
       (sim.pregnant ? " 🤰" : "") + (sim.partnerId && simById(sim.partnerId) ? " 💞 " + simById(sim.partnerId).name : "");
     const mood = C.moodOf(sim);
-    $("selectedMood").textContent = C.moodIcon(mood) + " " + C.moodLabel(mood) +
+    $("selectedMood").textContent = (sim.hidden ? "🧳 " + awayLabel(sim) + " · " : "") +
+      C.moodIcon(mood) + " " + C.moodLabel(mood) +
       (C.isAdultStage(sim.stage) ? " · " + (sim.retired ? "Důchod" : C.jobOf(sim).label) : "");
     const wishEl = $("selectedWish");
     if (sim.wish) {
@@ -2187,7 +2240,8 @@
     const items = [];
     if (sim.current) items.push({ item: sim.current, current: true });
     sim.queue.forEach((item, i) => items.push({ item, queueIndex: i }));
-    const qSig = sim.id + "|" + items.map(x => x.item.label + (x.current ? "*" : "")).join(",");
+    const qSig = sim.id + "|" + items.map(x => x.item.label +
+      (x.current ? "*" + (sim.hidden ? Math.round(returnAt(sim)) : "") : "")).join(",");
     if (force || qSig !== queueSig) {
       queueSig = qSig;
       const row = $("queueRow");
@@ -2200,11 +2254,16 @@
       for (const entry of items) {
         const chip = document.createElement("span");
         chip.className = "qchip" + (entry.current ? " current" : "");
-        chip.innerHTML = esc(entry.item.icon + " " + entry.item.label) + " ";
+        const isAway = entry.current && sim.hidden;
+        chip.innerHTML = esc(entry.item.icon + " " + entry.item.label +
+          (isAway ? " · do " + C.clockOf(returnAt(sim)).text : "")) + " ";
         const cancel = document.createElement("button");
         cancel.type = "button";
         cancel.textContent = "✕";
-        cancel.setAttribute("aria-label", "Zrušit akci " + entry.item.label);
+        cancel.title = isAway ? "Zavolat " + sim.name + " domů" : "Zrušit akci";
+        cancel.setAttribute("aria-label", isAway
+          ? "Zavolat " + sim.name + " domů"
+          : "Zrušit akci " + entry.item.label);
         cancel.onclick = () => {
           if (entry.current) cancelCurrent(sim);
           else { sim.queue.splice(entry.queueIndex, 1); updateSimBar(true); }
